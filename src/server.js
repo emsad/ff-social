@@ -1,0 +1,272 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import * as DB from './db.js';
+import * as S from './posts.js';
+import * as LI from './linkedin.js';
+import * as IG from './instagram.js';
+import * as TH from './threads.js';
+import { handleMcp } from './mcp.js';
+import { send, readJson, HttpError, parseCookies, safeEqual, rid, nowIso } from './util.js';
+
+const PORT = Number(process.env.PORT || 8080);
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const API_TOKEN = process.env.API_TOKEN || '';
+const SESSION_SECRET = process.env.SESSION_SECRET || API_TOKEN || rid(32);
+const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
+const SESSION_DAYS = 30;
+
+if (!ADMIN_PASSWORD || !API_TOKEN) console.warn('⚠️  ADMIN_PASSWORD o API_TOKEN non impostati.');
+
+// ---------- sessione ----------
+function sign(v) { return crypto.createHmac('sha256', SESSION_SECRET).update(v).digest('base64url'); }
+function makeSession() {
+  const v = Buffer.from(JSON.stringify({ exp: Date.now() + SESSION_DAYS * 86400000 })).toString('base64url');
+  return `${v}.${sign(v)}`;
+}
+function validSession(c) {
+  if (!c) return false;
+  const [v, s] = c.split('.');
+  if (!v || !s || !safeEqual(sign(v), s)) return false;
+  try { return JSON.parse(Buffer.from(v, 'base64url').toString()).exp > Date.now(); } catch { return false; }
+}
+function isAuthed(req) {
+  const auth = req.headers.authorization || '';
+  if (API_TOKEN && auth.startsWith('Bearer ') && safeEqual(auth.slice(7), API_TOKEN)) return true;
+  return validSession(parseCookies(req.headers.cookie).ffs);
+}
+
+// ---------- OAuth state ----------
+const states = new Map();
+function newState(provider) {
+  const s = rid(16);
+  states.set(s, { provider, exp: Date.now() + 15 * 60000 });
+  return s;
+}
+function takeState(s, provider) {
+  const v = states.get(s);
+  states.delete(s);
+  return v && v.provider === provider && v.exp > Date.now();
+}
+
+// ---------- static ----------
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+function serveStatic(res, file) {
+  const p = path.join(PUBLIC_DIR, file);
+  if (!p.startsWith(PUBLIC_DIR) || !fs.existsSync(p)) return send(res, 404, 'Non trovato');
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream', 'Cache-Control': file.endsWith('.html') ? 'no-cache' : 'public, max-age=300' });
+  fs.createReadStream(p).pipe(res);
+}
+
+function serveMedia(req, res, id, ext) {
+  const m = DB.getMedia(id);
+  if (!m || m.ext !== ext) return send(res, 404, 'Non trovato');
+  const file = DB.mediaPath(m);
+  if (!fs.existsSync(file)) return send(res, 404, 'File mancante');
+  const size = fs.statSync(file).size;
+  const range = req.headers.range;
+  const headers = { 'Content-Type': m.mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=86400' };
+  if (range) {
+    const mm = range.match(/bytes=(\d*)-(\d*)/);
+    let start = mm && mm[1] ? Number(mm[1]) : 0;
+    let end = mm && mm[2] ? Number(mm[2]) : size - 1;
+    if (mm && !mm[1] && mm[2]) { start = size - Number(mm[2]); end = size - 1; }
+    if (start >= size || end >= size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+    res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+    if (req.method === 'HEAD') return res.end();
+    return fs.createReadStream(file, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': size });
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(file).pipe(res);
+}
+
+function oauthResultPage(res, ok, msg) {
+  const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="2;url=/#connessioni">
+<body style="font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0;background:#f6f6f4">
+<div style="text-align:center"><div style="font-size:42px">${ok ? '✅' : '⚠️'}</div><p style="font-size:17px">${msg.replace(/</g, '&lt;')}</p><p style="color:#888">Torno al pannello…</p></div>`;
+  send(res, 200, html, { 'Content-Type': 'text/html; charset=utf-8' });
+}
+
+const SECRET_KEYS = ['linkedin_client_secret', 'instagram_app_secret', 'threads_app_secret'];
+const SETTING_KEYS = ['linkedin_client_id', 'linkedin_client_secret', 'instagram_app_id', 'instagram_app_secret', 'threads_app_id', 'threads_app_secret', 'linkedin_version', 'instagram_version'];
+
+// ---------- router ----------
+async function route(req, res) {
+  const url = new URL(req.url, 'http://x');
+  const p = url.pathname;
+  const m = req.method;
+
+  if (p === '/health') return send(res, 200, { ok: true, time: nowIso() });
+
+  // media pubblici (servono a Instagram per scaricarli)
+  let mm = p.match(/^\/m\/([a-f0-9]+)\.([a-z0-9]+)$/);
+  if (mm && (m === 'GET' || m === 'HEAD')) return serveMedia(req, res, mm[1], mm[2]);
+
+  // MCP (token nel percorso, perché i connettori non inviano header personalizzati)
+  mm = p.match(/^\/mcp\/([^/]+)\/?$/);
+  if (mm) {
+    if (!API_TOKEN || !safeEqual(mm[1], API_TOKEN)) return send(res, 401, { error: 'Token MCP non valido' });
+    if (m !== 'POST') return send(res, 405, { error: 'Usa POST' }, { Allow: 'POST' });
+    const body = await readJson(req, 12 * 1024 * 1024);
+    const out = await handleMcp(body);
+    if (!out) { res.writeHead(202); return res.end(); }
+    return send(res, 200, out);
+  }
+
+  // login
+  if (p === '/login' && m === 'POST') {
+    const b = await readJson(req);
+    if (!ADMIN_PASSWORD || !safeEqual(b.password || '', ADMIN_PASSWORD)) {
+      await new Promise((r) => setTimeout(r, 800));
+      return send(res, 401, { error: 'Password errata' });
+    }
+    return send(res, 200, { ok: true }, { 'Set-Cookie': `ffs=${makeSession()}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}` });
+  }
+  if (p === '/logout') {
+    return send(res, 200, { ok: true }, { 'Set-Cookie': 'ffs=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0' });
+  }
+
+  const authed = isAuthed(req);
+
+  if (m === 'GET' && (p === '/' || p === '/index.html')) return serveStatic(res, authed ? 'index.html' : 'login.html');
+  if (m === 'GET' && /^\/(assets)\//.test(p)) return serveStatic(res, p.slice(1));
+  if (m === 'GET' && p === '/favicon.svg') return serveStatic(res, 'assets/favicon.svg');
+
+  // OAuth
+  mm = p.match(/^\/oauth\/(linkedin|instagram|threads)\/(start|callback)$/);
+  if (mm) {
+    if (!authed) { res.writeHead(302, { Location: '/' }); return res.end(); }
+    const [, prov, step] = mm;
+    const P = { linkedin: LI, instagram: IG, threads: TH }[prov];
+    if (step === 'start') {
+      try {
+        res.writeHead(302, { Location: P.authUrl(S.BASE_URL, newState(prov)) });
+        return res.end();
+      } catch (e) { return oauthResultPage(res, false, e.message); }
+    }
+    const err = url.searchParams.get('error_description') || url.searchParams.get('error');
+    if (err) return oauthResultPage(res, false, `Autorizzazione annullata: ${err}`);
+    if (!takeState(url.searchParams.get('state'), prov)) return oauthResultPage(res, false, 'Sessione di collegamento scaduta, riprova.');
+    try {
+      await P.handleCallback(S.BASE_URL, url.searchParams.get('code'));
+      DB.log(null, prov, 'success', 'Account collegato');
+      return oauthResultPage(res, true, `${{ linkedin: 'LinkedIn', instagram: 'Instagram', threads: 'Threads' }[prov]} collegato!`);
+    } catch (e) {
+      DB.log(null, prov, 'error', `Collegamento fallito: ${e.message}`);
+      return oauthResultPage(res, false, e.message);
+    }
+  }
+
+  if (!p.startsWith('/api/')) return send(res, 404, 'Non trovato');
+  if (!authed) return send(res, 401, { error: 'Non autenticato' });
+
+  // ---- API ----
+  if (p === '/api/status' && m === 'GET') {
+    return send(res, 200, {
+      connections: S.connectionStatus(),
+      base_url: S.BASE_URL,
+      mcp_url: `${S.BASE_URL}/mcp/${API_TOKEN}`,
+      redirects: { linkedin: LI.redirectUri(S.BASE_URL), instagram: IG.redirectUri(S.BASE_URL), threads: TH.redirectUri(S.BASE_URL) },
+    });
+  }
+
+  if (p === '/api/settings') {
+    if (m === 'GET') {
+      const out = {};
+      for (const k of SETTING_KEYS) {
+        const v = DB.getSetting(k);
+        out[k] = SECRET_KEYS.includes(k) ? (v ? '••••••' + v.slice(-4) : '') : v;
+      }
+      return send(res, 200, out);
+    }
+    if (m === 'PUT') {
+      const b = await readJson(req);
+      for (const k of SETTING_KEYS) {
+        if (!(k in b)) continue;
+        if (SECRET_KEYS.includes(k) && String(b[k]).startsWith('••••')) continue;
+        DB.setSetting(k, String(b[k]).trim());
+      }
+      return send(res, 200, { ok: true });
+    }
+  }
+
+  mm = p.match(/^\/api\/disconnect\/(linkedin|instagram|threads)$/);
+  if (mm && m === 'POST') { DB.deleteToken(mm[1]); return send(res, 200, { ok: true }); }
+
+  if (p === '/api/posts') {
+    if (m === 'GET') {
+      const list = DB.listPosts({ from: url.searchParams.get('from') || undefined, to: url.searchParams.get('to') || undefined, status: url.searchParams.get('status') || undefined });
+      return send(res, 200, list.map(S.postOut));
+    }
+    if (m === 'POST') return send(res, 201, S.postOut(S.createPost(await readJson(req))));
+  }
+
+  mm = p.match(/^\/api\/posts\/(\d+)(?:\/(publish|duplicate|metrics))?$/);
+  if (mm) {
+    const id = Number(mm[1]);
+    const action = mm[2];
+    if (!action) {
+      if (m === 'GET') { const post = DB.getPost(id); return post ? send(res, 200, S.postOut(post)) : send(res, 404, { error: 'Post non trovato' }); }
+      if (m === 'PUT') return send(res, 200, S.postOut(S.editPost(id, await readJson(req))));
+      if (m === 'DELETE') { DB.deletePost(id); return send(res, 200, { ok: true }); }
+    }
+    if (m === 'POST' && action === 'publish') return send(res, 200, S.postOut(await S.publishPost(id)));
+    if (m === 'POST' && action === 'duplicate') return send(res, 201, S.postOut(S.duplicatePost(id)));
+    if (m === 'POST' && action === 'metrics') return send(res, 200, S.postOut(await S.refreshMetrics(id)));
+  }
+
+  if (p === '/api/media') {
+    if (m === 'GET') return send(res, 200, DB.listMedia(1000).map(S.mediaOut));
+    if (m === 'POST') {
+      const name = decodeURIComponent(req.headers['x-filename'] || '');
+      const media = await S.saveUploadStream(req, name, (req.headers['content-type'] || '').split(';')[0]);
+      return send(res, 201, media);
+    }
+  }
+  mm = p.match(/^\/api\/media\/([a-f0-9]+)$/);
+  if (mm && m === 'DELETE') { S.removeMedia(mm[1]); return send(res, 200, { ok: true }); }
+
+  if (p === '/api/logs' && m === 'GET') return send(res, 200, DB.listLogs(200));
+
+  return send(res, 404, { error: 'Endpoint non trovato' });
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    await route(req, res);
+  } catch (e) {
+    const status = e instanceof HttpError ? e.status : 500;
+    if (status === 500) console.error(e);
+    if (!res.headersSent) send(res, status, { error: e.message });
+    else res.end();
+  }
+});
+server.requestTimeout = 0;
+server.listen(PORT, () => console.log(`FF Social in ascolto su :${PORT} — ${S.BASE_URL}`));
+
+// ---------- scheduler ----------
+async function tick() {
+  try {
+    const due = DB.claimDuePosts(nowIso());
+    for (const id of due) {
+      DB.log(id, null, 'info', 'Orario raggiunto: pubblico');
+      await S.publishPost(id);
+    }
+  } catch (e) { console.error('scheduler', e); }
+}
+setInterval(tick, 30000);
+setTimeout(tick, 3000);
+
+// post rimasti "in pubblicazione" dopo un riavvio -> tornano programmati
+for (const p of DB.listPosts({ status: 'publishing' })) DB.updatePost(p.id, { status: 'scheduled' });
+
+// rinnovo token Instagram (ogni 6 ore)
+async function refreshTokens() {
+  try { await IG.refreshIfNeeded(20); } catch (e) { DB.log(null, 'instagram', 'error', `Rinnovo token fallito: ${e.message}`); }
+  try { await TH.refreshIfNeeded(20); } catch (e) { DB.log(null, 'threads', 'error', `Rinnovo token fallito: ${e.message}`); }
+}
+setInterval(refreshTokens, 6 * 3600000);
+setTimeout(refreshTokens, 10000);

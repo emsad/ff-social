@@ -1,0 +1,219 @@
+import fs from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import { Readable } from 'node:stream';
+import * as DB from './db.js';
+import * as LI from './linkedin.js';
+import * as IG from './instagram.js';
+import * as TH from './threads.js';
+import { HttpError, rid, nowIso, mimeFromExt, kindFromMime, extFromName, utcToLocal } from './util.js';
+
+export const BASE_URL = (process.env.BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
+export const MAX_UPLOAD = Number(process.env.MAX_UPLOAD_MB || 500) * 1024 * 1024;
+
+export const mediaUrl = (m) => `${BASE_URL}/m/${m.id}.${m.ext}`;
+
+export function mediaOut(m) {
+  return m && { ...m, url: mediaUrl(m) };
+}
+
+export const STATUS_LABEL = {
+  draft: 'Bozza', scheduled: 'Programmato', publishing: 'In pubblicazione',
+  published: 'Pubblicato', partial: 'Pubblicato in parte', failed: 'Errore',
+};
+
+export function postOut(p) {
+  if (!p) return null;
+  const mediaIds = new Set([...p.channels.linkedin.media, ...p.channels.instagram.media, ...p.channels.threads.media]);
+  const media = {};
+  for (const id of mediaIds) { const m = DB.getMedia(id); if (m) media[id] = mediaOut(m); }
+  return { ...p, scheduled_local: utcToLocal(p.scheduled_at), status_label: STATUS_LABEL[p.status] || p.status, media };
+}
+
+/** Controlli prima di programmare. Ritorna lista di problemi (vuota = ok). */
+export function validate(p) {
+  const issues = [];
+  const { linkedin: li, instagram: ig, threads: th } = p.channels;
+  if (!li.enabled && !ig.enabled && !th.enabled) issues.push('Nessun canale selezionato.');
+  if (!p.scheduled_at) issues.push('Manca data e ora.');
+  if (li.enabled) {
+    const media = li.media.map(DB.getMedia);
+    if (media.some((m) => !m)) issues.push('LinkedIn: un media non esiste più.');
+    if (!li.text.trim() && !li.media.length) issues.push('LinkedIn: testo vuoto.');
+    if (li.text.length > 3000) issues.push(`LinkedIn: testo troppo lungo (${li.text.length}/3000).`);
+    const k = media.filter(Boolean).map((m) => m.kind);
+    if (k.includes('pdf') && k.length > 1) issues.push('LinkedIn: un PDF va pubblicato da solo.');
+    if (k.includes('video') && k.length > 1) issues.push('LinkedIn: un video va pubblicato da solo.');
+  }
+  if (ig.enabled) {
+    const media = ig.media.map(DB.getMedia);
+    if (!ig.media.length) issues.push('Instagram: serve almeno un\'immagine o un video.');
+    if (media.some((m) => !m)) issues.push('Instagram: un media non esiste più.');
+    if (media.some((m) => m && m.kind === 'pdf')) issues.push('Instagram: niente PDF, usa le immagini delle slide.');
+    if (media.some((m) => m && m.kind === 'image' && m.mime !== 'image/jpeg')) issues.push('Instagram: le immagini devono essere JPEG.');
+    if (ig.media.length > 10) issues.push('Instagram: massimo 10 elementi.');
+    if (ig.text.length > 2200) issues.push(`Instagram: didascalia troppo lunga (${ig.text.length}/2200).`);
+    if ((ig.text.match(/#[\p{L}\p{N}_]+/gu) || []).length > 30) issues.push('Instagram: massimo 30 hashtag.');
+  }
+  if (th.enabled) {
+    const media = th.media.map(DB.getMedia);
+    if (!th.text.trim() && !th.media.length) issues.push('Threads: testo vuoto.');
+    if (th.text.length > 500) issues.push(`Threads: testo troppo lungo (${th.text.length}/500).`);
+    if (media.some((m) => !m)) issues.push('Threads: un media non esiste più.');
+    if (media.some((m) => m && m.kind === 'pdf')) issues.push('Threads: niente PDF, usa le immagini.');
+    if (th.media.length > 20) issues.push('Threads: massimo 20 elementi.');
+  }
+  return issues;
+}
+
+function cleanInput(input) {
+  const out = {};
+  for (const k of ['title', 'series', 'notes', 'scheduled_at']) if (k in input) out[k] = input[k];
+  if ('channels' in input) out.channels = DB.normalizeChannels(input.channels);
+  if ('status' in input) {
+    if (!['draft', 'scheduled'].includes(input.status)) throw new HttpError(400, 'Stato ammesso: draft o scheduled');
+    out.status = input.status;
+  }
+  return out;
+}
+
+export function createPost(input) {
+  const data = { status: 'draft', ...cleanInput(input) };
+  const probe = { ...data, channels: DB.normalizeChannels(data.channels) };
+  if (data.status === 'scheduled') {
+    const issues = validate(probe);
+    if (issues.length) throw new HttpError(422, issues.join(' '));
+  }
+  return DB.insertPost(data);
+}
+
+export function editPost(id, input) {
+  const cur = DB.getPost(id);
+  if (!cur) throw new HttpError(404, 'Post non trovato');
+  if (['publishing'].includes(cur.status)) throw new HttpError(409, 'Il post è in pubblicazione proprio ora.');
+  const patch = cleanInput(input);
+  const next = { ...cur, ...patch };
+  if (cur.status === 'published' && !('status' in input)) {
+    // modifica di un post già pubblicato: solo metadati
+    return DB.updatePost(id, { title: next.title, series: next.series, notes: next.notes });
+  }
+  if (next.status === 'scheduled') {
+    const issues = validate(next);
+    if (issues.length) throw new HttpError(422, issues.join(' '));
+  }
+  return DB.updatePost(id, patch);
+}
+
+export function duplicatePost(id) {
+  const p = DB.getPost(id);
+  if (!p) throw new HttpError(404, 'Post non trovato');
+  return DB.insertPost({ title: `${p.title || 'Post'} (copia)`, series: p.series, status: 'draft', scheduled_at: p.scheduled_at, channels: p.channels, notes: p.notes });
+}
+
+// ---------- pubblicazione ----------
+const running = new Set();
+
+export async function publishPost(id) {
+  if (running.has(id)) return DB.getPost(id);
+  running.add(id);
+  try {
+    let p = DB.getPost(id);
+    if (!p) throw new HttpError(404, 'Post non trovato');
+    DB.updatePost(id, { status: 'publishing' });
+    const results = { ...p.results };
+    const channels = ['linkedin', 'instagram', 'threads'].filter((c) => p.channels[c].enabled);
+    const PUB = { linkedin: (x) => LI.publish(x), instagram: (x) => IG.publish(x, mediaUrl), threads: (x) => TH.publish(x, mediaUrl) };
+    for (const c of channels) {
+      if (results[c]?.status === 'published') continue;
+      try {
+        DB.log(id, c, 'info', 'Pubblicazione avviata');
+        results[c] = await PUB[c](p);
+        DB.log(id, c, 'success', `Pubblicato: ${results[c].url || results[c].id}`);
+      } catch (e) {
+        results[c] = { status: 'failed', error: e.message, at: nowIso() };
+        DB.log(id, c, 'error', e.message);
+      }
+      DB.updatePost(id, { results });
+    }
+    const ok = channels.filter((c) => results[c]?.status === 'published').length;
+    const status = ok === channels.length ? 'published' : ok > 0 ? 'partial' : 'failed';
+    p = DB.updatePost(id, { status, results, published_at: ok ? nowIso() : null });
+    return p;
+  } finally {
+    running.delete(id);
+  }
+}
+
+export async function refreshMetrics(id) {
+  const p = DB.getPost(id);
+  if (!p) throw new HttpError(404, 'Post non trovato');
+  const metrics = { ...p.metrics };
+  if (p.results.instagram?.status === 'published') {
+    try { metrics.instagram = await IG.metrics(p.results.instagram.id); } catch (e) { metrics.instagram = { error: e.message }; }
+  }
+  if (p.results.threads?.status === 'published') {
+    try { metrics.threads = await TH.metrics(p.results.threads.id); } catch (e) { metrics.threads = { error: e.message }; }
+  }
+  if (p.results.linkedin?.status === 'published') {
+    metrics.linkedin = { note: 'LinkedIn non fornisce statistiche dei post personali tramite API standard.' };
+  }
+  return DB.updatePost(id, { metrics });
+}
+
+// ---------- media ----------
+function finalizeMedia(id, name, mime, ext, size) {
+  const kind = kindFromMime(mime);
+  if (kind === 'other') throw new HttpError(415, 'Formato non supportato (usa JPG, PNG, WEBP, MP4, MOV, PDF).');
+  return mediaOut(DB.insertMedia({ id, name, mime, ext, kind, size }));
+}
+
+export async function saveUploadStream(stream, name, mimeHeader) {
+  const ext = extFromName(name) || ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'application/pdf': 'pdf' })[mimeHeader] || '';
+  if (!ext) throw new HttpError(400, 'Impossibile capire il tipo di file: indica un nome con estensione.');
+  const mime = mimeFromExt(ext);
+  const id = rid(10);
+  const file = `${DB.MEDIA_DIR}/${id}.${ext}`;
+  let size = 0;
+  const limiter = async function* (src) {
+    for await (const chunk of src) {
+      size += chunk.length;
+      if (size > MAX_UPLOAD) throw new HttpError(413, 'File troppo grande');
+      yield chunk;
+    }
+  };
+  try {
+    await pipeline(stream, limiter, fs.createWriteStream(file));
+  } catch (e) {
+    fs.rmSync(file, { force: true });
+    throw e;
+  }
+  if (!size) { fs.rmSync(file, { force: true }); throw new HttpError(400, 'File vuoto'); }
+  return finalizeMedia(id, name || `${id}.${ext}`, mime, ext, size);
+}
+
+export async function saveFromUrl(url, name) {
+  const res = await fetch(url);
+  if (!res.ok || !res.body) throw new HttpError(400, `Download fallito (${res.status})`);
+  const fromPath = decodeURIComponent(new URL(url).pathname.split('/').pop() || '');
+  const fname = name || fromPath || 'file';
+  const ctype = (res.headers.get('content-type') || '').split(';')[0];
+  const finalName = extFromName(fname) ? fname : `${fname}.${({ 'image/jpeg': 'jpg', 'image/png': 'png', 'video/mp4': 'mp4', 'application/pdf': 'pdf' })[ctype] || 'bin'}`;
+  return saveUploadStream(Readable.fromWeb(res.body), finalName, ctype);
+}
+
+export async function saveFromBase64(b64, name) {
+  const buf = Buffer.from(String(b64).replace(/^data:[^,]+,/, ''), 'base64');
+  return saveUploadStream(Readable.from([buf]), name, '');
+}
+
+export function removeMedia(id) {
+  const m = DB.getMedia(id);
+  if (!m) throw new HttpError(404, 'Media non trovato');
+  const used = DB.listPosts({}).filter((p) => p.status !== 'published' && ['linkedin', 'instagram', 'threads'].some((c) => p.channels[c].media.includes(id)));
+  if (used.length) throw new HttpError(409, `Media usato in ${used.length} post non ancora pubblicati (#${used.map((p) => p.id).join(', #')}).`);
+  fs.rmSync(DB.mediaPath(m), { force: true });
+  DB.deleteMediaRow(id);
+}
+
+export function connectionStatus() {
+  return { linkedin: LI.status(), instagram: IG.status(), threads: TH.status() };
+}

@@ -1,0 +1,13 @@
+{
+  "name": "ff-social",
+  "version": "1.0.0",
+  "description": "FF Social – programmazione post LinkedIn e Instagram di Fabio Fregoni, con MCP integrato",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

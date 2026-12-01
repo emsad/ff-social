@@ -1,0 +1,171 @@
+import * as DB from './db.js';
+import * as S from './posts.js';
+import { localToUtcIso, utcToLocal, HttpError } from './util.js';
+
+const SUPPORTED = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+
+const INSTRUCTIONS = `FF Social è il pannello di programmazione post di Fabio Fregoni (LinkedIn profilo personale, Instagram professionale, Threads).
+Flusso tipico: 1) carica i media (carica_media_da_url, carica_media_base64, oppure via HTTP: POST ${S.BASE_URL}/api/media con header "Authorization: Bearer <token>" e "X-Filename: nome.ext", body = file binario) 2) crea_post con data/ora in ora italiana, testo e media per ciascun canale 3) verifica con lista_post.
+Regole: LinkedIn → carosello = 1 PDF da solo; oppure 1-20 immagini; oppure 1 video. Instagram → 1 immagine JPEG, carosello 2-10 JPEG/video, oppure 1 video = Reel. Threads → testo (max 500 caratteri), 1 immagine/video, o carosello 2-20. Niente PDF su Instagram e Threads. Testi scritti in prima persona singolare.
+Stato "scheduled" = programmato (esce da solo all'orario). "draft" = bozza da approvare. Le date sono sempre in ora italiana (Europe/Rome), formato "AAAA-MM-GG HH:MM".`;
+
+const channelSchema = (desc) => ({
+  type: 'object',
+  description: desc,
+  properties: {
+    testo: { type: 'string', description: 'Testo del post / didascalia' },
+    media: { type: 'array', items: { type: 'string' }, description: 'ID dei media in ordine (dalla libreria)' },
+    attivo: { type: 'boolean', description: 'Pubblica su questo canale (default true se passi il canale)' },
+  },
+});
+
+const postProps = {
+  titolo: { type: 'string', description: 'Titolo interno (es. "Smetti di… – colori")' },
+  serie: { type: 'string', description: 'Nome della serie del piano editoriale' },
+  data_ora: { type: 'string', description: 'Ora italiana, "AAAA-MM-GG HH:MM"' },
+  stato: { type: 'string', enum: ['programmato', 'bozza'], description: 'programmato = esce da solo; bozza = da approvare' },
+  linkedin: channelSchema('Contenuto per LinkedIn'),
+  instagram: channelSchema('Contenuto per Instagram'),
+  threads: channelSchema('Contenuto per Threads (max 500 caratteri)'),
+  note: { type: 'string', description: 'Note interne (fonte, idea, riferimento al piano editoriale)' },
+};
+
+const TOOLS = [
+  { name: 'stato_connessioni', description: 'Stato di LinkedIn, Instagram e Threads: collegati, account, scadenza token. Da controllare a inizio lavoro.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
+  {
+    name: 'lista_post', description: 'Elenca i post in un intervallo di date (ora italiana).',
+    inputSchema: { type: 'object', properties: {
+      dal: { type: 'string', description: 'AAAA-MM-GG (incluso)' }, al: { type: 'string', description: 'AAAA-MM-GG (incluso)' },
+      stato: { type: 'string', enum: ['draft', 'scheduled', 'published', 'partial', 'failed'] },
+    } }, annotations: { readOnlyHint: true },
+  },
+  { name: 'dettaglio_post', description: 'Tutti i dettagli di un post (testi, media, esiti, metriche).', inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] }, annotations: { readOnlyHint: true } },
+  { name: 'crea_post', description: 'Crea un post (programmato o bozza) su LinkedIn, Instagram e/o Threads. Includi solo i canali da usare.', inputSchema: { type: 'object', properties: postProps, required: ['data_ora'] } },
+  { name: 'modifica_post', description: 'Modifica un post esistente: passa solo i campi da cambiare.', inputSchema: { type: 'object', properties: { id: { type: 'integer' }, ...postProps }, required: ['id'] } },
+  { name: 'elimina_post', description: 'Elimina un post (non lo cancella dai social se già pubblicato).', inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] }, annotations: { destructiveHint: true } },
+  { name: 'pubblica_ora', description: 'Pubblica subito un post (o riprova i canali falliti).', inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] } },
+  { name: 'carica_media_da_url', description: 'Scarica un file da un URL pubblico e lo aggiunge alla libreria media.', inputSchema: { type: 'object', properties: { url: { type: 'string' }, nome: { type: 'string', description: 'Nome file con estensione' } }, required: ['url'] } },
+  { name: 'carica_media_base64', description: 'Carica un file piccolo (< 8 MB) passato in base64.', inputSchema: { type: 'object', properties: { nome: { type: 'string', description: 'Nome con estensione, es. slide-01.jpg' }, base64: { type: 'string' } }, required: ['nome', 'base64'] } },
+  { name: 'lista_media', description: 'Elenca i media della libreria (più recenti prima).', inputSchema: { type: 'object', properties: { limite: { type: 'integer' }, cerca: { type: 'string' } } }, annotations: { readOnlyHint: true } },
+  { name: 'aggiorna_metriche', description: 'Aggiorna le metriche di un post pubblicato (Instagram e Threads: views, like, commenti, condivisioni…).', inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] } },
+];
+
+function toInternal(args, current) {
+  const out = {};
+  if ('titolo' in args) out.title = args.titolo;
+  if ('serie' in args) out.series = args.serie;
+  if ('note' in args) out.notes = args.note;
+  if ('data_ora' in args) out.scheduled_at = localToUtcIso(args.data_ora);
+  if ('stato' in args) out.status = args.stato === 'bozza' ? 'draft' : 'scheduled';
+  if ('linkedin' in args || 'instagram' in args || 'threads' in args) {
+    const ch = current ? structuredClone(current.channels) : DB.normalizeChannels({});
+    for (const c of ['linkedin', 'instagram', 'threads']) {
+      if (!(c in args)) continue;
+      const a = args[c] || {};
+      ch[c] = {
+        enabled: a.attivo !== undefined ? !!a.attivo : true,
+        text: 'testo' in a ? a.testo : ch[c].text,
+        media: 'media' in a ? a.media : ch[c].media,
+      };
+    }
+    out.channels = ch;
+  }
+  return out;
+}
+
+function brief(p) {
+  const o = S.postOut(p);
+  return {
+    id: o.id, titolo: o.title, serie: o.series, stato: o.status_label, data_ora: o.scheduled_local,
+    linkedin: o.channels.linkedin.enabled ? { testo: o.channels.linkedin.text.slice(0, 120), media: o.channels.linkedin.media.length, esito: o.results.linkedin || null } : null,
+    instagram: o.channels.instagram.enabled ? { testo: o.channels.instagram.text.slice(0, 120), media: o.channels.instagram.media.length, esito: o.results.instagram || null } : null,
+    threads: o.channels.threads.enabled ? { testo: o.channels.threads.text.slice(0, 120), media: o.channels.threads.media.length, esito: o.results.threads || null } : null,
+  };
+}
+
+async function callTool(name, a = {}) {
+  switch (name) {
+    case 'stato_connessioni': {
+      const s = S.connectionStatus();
+      for (const k of Object.keys(s)) {
+        if (s[k].expires_at) {
+          s[k].scade_il = utcToLocal(s[k].expires_at);
+          s[k].giorni_rimasti = Math.floor((new Date(s[k].expires_at) - Date.now()) / 86400000);
+        }
+      }
+      return s;
+    }
+    case 'lista_post': {
+      const from = a.dal ? localToUtcIso(`${a.dal} 00:00`) : undefined;
+      const to = a.al ? new Date(new Date(localToUtcIso(`${a.al} 00:00`)).getTime() + 86400000).toISOString() : undefined;
+      return DB.listPosts({ from, to, status: a.stato }).map(brief);
+    }
+    case 'dettaglio_post': {
+      const p = DB.getPost(a.id); if (!p) throw new HttpError(404, 'Post non trovato');
+      return S.postOut(p);
+    }
+    case 'crea_post': {
+      const input = toInternal({ stato: 'programmato', ...a });
+      const p = S.createPost(input);
+      return { creato: brief(p), link: `${S.BASE_URL}/#post/${p.id}` };
+    }
+    case 'modifica_post': {
+      const cur = DB.getPost(a.id); if (!cur) throw new HttpError(404, 'Post non trovato');
+      return { aggiornato: brief(S.editPost(a.id, toInternal(a, cur))) };
+    }
+    case 'elimina_post': {
+      if (!DB.getPost(a.id)) throw new HttpError(404, 'Post non trovato');
+      DB.deletePost(a.id); return { eliminato: a.id };
+    }
+    case 'pubblica_ora': return brief(await S.publishPost(a.id));
+    case 'carica_media_da_url': return S.saveFromUrl(a.url, a.nome);
+    case 'carica_media_base64': return S.saveFromBase64(a.base64, a.nome);
+    case 'lista_media': {
+      let list = DB.listMedia(500).map(S.mediaOut);
+      if (a.cerca) list = list.filter((m) => m.name.toLowerCase().includes(String(a.cerca).toLowerCase()));
+      return list.slice(0, a.limite || 50);
+    }
+    case 'aggiorna_metriche': return S.refreshMetrics(a.id).metrics;
+    default: throw new HttpError(404, `Strumento sconosciuto: ${name}`);
+  }
+}
+
+async function handleOne(msg) {
+  const { id, method, params = {} } = msg || {};
+  const isNotification = id === undefined || id === null;
+  try {
+    let result;
+    switch (method) {
+      case 'initialize': {
+        const v = SUPPORTED.includes(params.protocolVersion) ? params.protocolVersion : SUPPORTED[1];
+        result = { protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'ff-social', title: 'FF Social', version: '1.0.0' }, instructions: INSTRUCTIONS };
+        break;
+      }
+      case 'ping': result = {}; break;
+      case 'tools/list': result = { tools: TOOLS }; break;
+      case 'tools/call': {
+        try {
+          const data = await callTool(params.name, params.arguments || {});
+          result = { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+        } catch (e) {
+          result = { content: [{ type: 'text', text: `Errore: ${e.message}` }], isError: true };
+        }
+        break;
+      }
+      default:
+        if (isNotification) return null;
+        return { jsonrpc: '2.0', id, error: { code: -32601, message: `Metodo non supportato: ${method}` } };
+    }
+    return isNotification ? null : { jsonrpc: '2.0', id, result };
+  } catch (e) {
+    return isNotification ? null : { jsonrpc: '2.0', id, error: { code: -32603, message: e.message } };
+  }
+}
+
+export async function handleMcp(body) {
+  if (Array.isArray(body)) {
+    const out = (await Promise.all(body.map(handleOne))).filter(Boolean);
+    return out.length ? out : null;
+  }
+  return handleOne(body);
+}

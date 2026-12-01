@@ -1,0 +1,808 @@
+/* FF Social – interfaccia */
+(() => {
+'use strict';
+
+const TZ = 'Europe/Rome';
+const CH = ['linkedin', 'instagram', 'threads'];
+const CH_NAME = { linkedin: 'LinkedIn', instagram: 'Instagram', threads: 'Threads' };
+const CH_LIMIT = { linkedin: 3000, instagram: 2200, threads: 500 };
+const ST_LABEL = { draft: 'Bozza', scheduled: 'Programmato', publishing: 'In pubblicazione', published: 'Pubblicato', partial: 'Pubblicato in parte', failed: 'Errore' };
+const ICON = {
+  linkedin: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9.75h4V21H3zM9.5 9.75h3.8v1.6h.06c.53-1 1.83-2.05 3.77-2.05 4.03 0 4.77 2.65 4.77 6.1V21h-4v-4.95c0-1.18-.02-2.7-1.65-2.7-1.65 0-1.9 1.29-1.9 2.62V21h-4z"/></svg>',
+  instagram: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>',
+  threads: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M16.5 11.2c-.3-2.6-2-4-4.5-4-2.3 0-3.9 1.3-4.2 3.2M12 21c-5 0-8-3.2-8-9s3-9 8-9c4.3 0 7 2.3 7.8 6"/><path d="M8.6 15.2c0 1.6 1.4 2.6 3.2 2.6 2.4 0 4.3-1.6 4.3-5.2 0-.6 0-1-.1-1.4-1-.3-2.1-.4-3.1-.4-2.6 0-4.3 1.2-4.3 2.8"/></svg>',
+  pdf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>',
+  right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>',
+};
+
+const S = { view: 'calendario', mode: localStorage.getItem('ffs_mode') || 'month', cursor: todayYmd(), posts: [], media: [], status: null, listFilter: 'upcoming' };
+const $ = (sel, el = document) => el.querySelector(sel);
+const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// ---------------- date / fuso ----------------
+function partsIn(date) {
+  const o = {};
+  for (const p of new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(date)) o[p.type] = p.value;
+  return o;
+}
+function todayYmd() { const p = partsIn(new Date()); return `${p.year}-${p.month}-${p.day}`; }
+function isoToLocal(iso) { if (!iso) return { date: '', time: '' }; const p = partsIn(new Date(iso)); return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` }; }
+function localToIso(date, time) {
+  const [y, m, d] = date.split('-').map(Number);
+  const [hh, mm] = (time || '09:00').split(':').map(Number);
+  const guess = Date.UTC(y, m - 1, d, hh, mm);
+  const off = (t) => { const p = partsIn(new Date(t)); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(t / 1000) * 1000; };
+  let ts = guess - off(guess);
+  ts = guess - off(ts);
+  return new Date(ts).toISOString();
+}
+const ymdToDate = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const dateToYmd = (d) => d.toISOString().slice(0, 10);
+const addDays = (s, n) => { const d = ymdToDate(s); d.setUTCDate(d.getUTCDate() + n); return dateToYmd(d); };
+const weekday = (s) => (ymdToDate(s).getUTCDay() + 6) % 7; // 0 = lunedì
+const fmt = (s, opts) => new Intl.DateTimeFormat('it-IT', { timeZone: 'UTC', ...opts }).format(ymdToDate(s));
+function relDays(iso) { return Math.floor((new Date(iso) - Date.now()) / 86400000); }
+
+// ---------------- API ----------------
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { ...(opts.body && !(opts.body instanceof Blob) ? { 'Content-Type': 'application/json' } : {}), ...(opts.headers || {}) } });
+  if (res.status === 401) { location.reload(); throw new Error('Sessione scaduta'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Errore ${res.status}`);
+  return data;
+}
+function toast(msg, kind = '') {
+  const t = document.createElement('div');
+  t.className = `toast ${kind}`;
+  t.textContent = msg;
+  $('#toasts').append(t);
+  setTimeout(() => t.remove(), kind === 'err' ? 7000 : 3200);
+}
+
+async function loadAll() {
+  const [posts, media, status] = await Promise.all([api('/api/posts'), api('/api/media'), api('/api/status')]);
+  S.posts = posts; S.media = media; S.status = status;
+  renderNavDots(); renderBanner();
+}
+async function reloadPosts() { S.posts = await api('/api/posts'); }
+
+// ---------------- helpers post ----------------
+function postDay(p) { return p.scheduled_at ? isoToLocal(p.scheduled_at).date : null; }
+function postTime(p) { return p.scheduled_at ? isoToLocal(p.scheduled_at).time : '--:--'; }
+function enabledCh(p) { return CH.filter((c) => p.channels[c]?.enabled); }
+function postTitle(p) {
+  if (p.title) return p.title;
+  for (const c of CH) { const t = p.channels[c]?.text?.trim(); if (t) return t.split('\n')[0].slice(0, 80); }
+  return 'Post senza titolo';
+}
+function coverMedia(p) {
+  const order = ['instagram', 'threads', 'linkedin'];
+  for (const c of order) { if (!p.channels[c]?.enabled) continue; const id = p.channels[c].media[0]; if (id && p.media[id]) return { m: p.media[id], count: p.channels[c].media.length }; }
+  for (const c of order) { const id = p.channels[c]?.media[0]; if (id && p.media?.[id]) return { m: p.media[id], count: p.channels[c].media.length }; }
+  return null;
+}
+function thumbHtml(p, cls = 'thumb') {
+  const cm = coverMedia(p);
+  if (!cm) return `<div class="${cls}">Aa</div>`;
+  if (cm.m.kind === 'image') return `<div class="${cls}" style="background-image:url('${cm.m.url}')">${cls === 'wimg' && cm.count > 1 ? `<span class="count">1/${cm.count}</span>` : ''}</div>`;
+  if (cm.m.kind === 'pdf') return `<div class="${cls}" style="color:#D93025">PDF</div>`;
+  return `<div class="${cls}" style="background:#222;color:#fff">▶</div>`;
+}
+const chBadges = (list, lg = false) => `<span class="chs">${list.map((c) => `<span class="ch ch-${c}${lg ? ' ch-lg' : ''}" title="${CH_NAME[c]}">${ICON[c]}</span>`).join('')}</span>`;
+const pill = (st) => `<span class="pill st-${st}">${ST_LABEL[st] || st}</span>`;
+
+// ---------------- nav ----------------
+function renderNavDots() {
+  const c = S.status?.connections || {};
+  $('#navDots').innerHTML = CH.map((k) => {
+    const x = c[k] || {};
+    const cls = !x.connected ? '' : x.expired ? 'err' : (x.expires_at && relDays(x.expires_at) < 10 ? 'warn' : 'ok');
+    return `<i class="dot ${cls}" title="${CH_NAME[k]}"></i>`;
+  }).join('');
+}
+function renderBanner() {
+  const c = S.status?.connections || {};
+  const msgs = [];
+  const upcoming = S.posts.filter((p) => p.status === 'scheduled');
+  for (const k of CH) {
+    const x = c[k] || {};
+    const used = upcoming.some((p) => p.channels[k]?.enabled);
+    if (x.connected && x.expired) msgs.push(['err', `${CH_NAME[k]}: connessione scaduta. I post non usciranno finché non la rinnovi.`]);
+    else if (x.connected && x.expires_at && relDays(x.expires_at) < 10 && k === 'linkedin') msgs.push(['warn', `LinkedIn scade tra ${Math.max(0, relDays(x.expires_at))} giorni: un clic su "Rinnova" e sei a posto per altri 2 mesi.`]);
+    else if (!x.connected && used) msgs.push(['err', `${CH_NAME[k]} non è collegato ma hai post programmati su questo canale.`]);
+  }
+  $('#banner').innerHTML = msgs.map(([k, m]) => `<div class="banner ${k}">${k === 'err' ? '⚠️' : '⏳'} ${esc(m)}<a class="btn btn-sm" href="#connessioni">Vai alle connessioni</a></div>`).join('');
+}
+
+function setActiveNav() { $$('.nav-item[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === S.view)); }
+
+// ---------------- router ----------------
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1)) || 'calendario';
+  const [a, b] = h.split('/');
+  if (a === 'post' && b) { if (!$('.drawer')) renderView(); openEditor(Number(b)); return; }
+  if (a === 'nuovo') { if (!$('.drawer')) renderView(); openEditor(null, b); return; }
+  closeEditor(true);
+  if (['calendario', 'lista', 'media', 'connessioni'].includes(a)) S.view = a;
+  renderView();
+}
+let lastViewHash = '#calendario';
+function renderView() {
+  setActiveNav();
+  lastViewHash = `#${S.view}`;
+  ({ calendario: renderCalendar, lista: renderList, media: renderMedia, connessioni: renderConnections })[S.view]();
+}
+
+// ---------------- calendario ----------------
+function renderCalendar() {
+  const cur = S.cursor;
+  const isMonth = S.mode === 'month';
+  let title;
+  if (isMonth) title = fmt(cur, { month: 'long', year: 'numeric' });
+  else {
+    const start = addDays(cur, -weekday(cur));
+    title = `${fmt(start, { day: 'numeric', month: 'short' })} – ${fmt(addDays(start, 6), { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  }
+  const drafts = S.posts.filter((p) => p.status === 'draft').length;
+  $('#topbar').innerHTML = `
+    <h1>${esc(title)}</h1>
+    <button class="btn btn-icon" id="prev" title="Precedente">${ICON.left}</button>
+    <button class="btn btn-sm" id="today">Oggi</button>
+    <button class="btn btn-icon" id="next" title="Successivo">${ICON.right}</button>
+    <div class="spacer"></div>
+    ${drafts ? `<a class="btn btn-sm btn-ghost" href="#lista" id="toDrafts">📝 ${drafts} bozz${drafts === 1 ? 'a' : 'e'} da approvare</a>` : ''}
+    <div class="seg"><button data-mode="month" class="${isMonth ? 'on' : ''}">Mese</button><button data-mode="week" class="${!isMonth ? 'on' : ''}">Settimana</button></div>
+    <button class="btn btn-primary" id="newPost">${ICON.plus} Nuovo post</button>`;
+  $('#prev').onclick = () => { S.cursor = isMonth ? shiftMonth(cur, -1) : addDays(cur, -7); renderCalendar(); };
+  $('#next').onclick = () => { S.cursor = isMonth ? shiftMonth(cur, 1) : addDays(cur, 7); renderCalendar(); };
+  $('#today').onclick = () => { S.cursor = todayYmd(); renderCalendar(); };
+  $('#newPost').onclick = () => { location.hash = `nuovo/${todayYmd()}`; };
+  $('#toDrafts')?.addEventListener('click', () => { S.listFilter = 'draft'; });
+  $$('.seg button').forEach((b) => b.onclick = () => { S.mode = b.dataset.mode; localStorage.setItem('ffs_mode', S.mode); renderCalendar(); });
+
+  const byDay = {};
+  for (const p of S.posts) { const d = postDay(p); if (d) (byDay[d] ||= []).push(p); }
+  for (const d in byDay) byDay[d].sort((a, b) => (a.scheduled_at > b.scheduled_at ? 1 : -1));
+  const today = todayYmd();
+
+  if (isMonth) {
+    const first = cur.slice(0, 8) + '01';
+    const start = addDays(first, -weekday(first));
+    const month = cur.slice(5, 7);
+    const cells = [];
+    let d = start;
+    do {
+      for (let i = 0; i < 7; i++) { cells.push(d); d = addDays(d, 1); }
+    } while (d.slice(5, 7) === month);
+    $('#content').innerHTML = `<div class="cal">
+      <div class="cal-head">${['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'].map((x) => `<div>${x}</div>`).join('')}</div>
+      <div class="cal-grid">${cells.map((day) => {
+        const list = byDay[day] || [];
+        const shown = list.slice(0, 4);
+        return `<div class="day ${day.slice(5, 7) !== month ? 'other' : ''} ${weekday(day) > 4 ? 'weekend' : ''} ${day === today ? 'today' : ''} ${day < today ? 'past' : ''}" data-day="${day}">
+          <div class="day-top"><span class="day-num">${Number(day.slice(8))}</span><button class="day-add" data-add="${day}" title="Nuovo post">+</button></div>
+          ${shown.map(cardHtml).join('')}
+          ${list.length > shown.length ? `<span class="more" data-week="${day}">+${list.length - shown.length} altri</span>` : ''}
+        </div>`;
+      }).join('')}</div></div>`;
+  } else {
+    const start = addDays(cur, -weekday(cur));
+    const days = [...Array(7)].map((_, i) => addDays(start, i));
+    $('#content').innerHTML = `<div class="week">${days.map((day) => `
+      <div class="wcol ${day === today ? 'today' : ''}" data-day="${day}">
+        <div class="wcol-head"><span>${fmt(day, { weekday: 'long' })}</span><b>${Number(day.slice(8))}</b></div>
+        <div class="wcol-body">${(byDay[day] || []).map(wcardHtml).join('')}
+          <button class="wadd" data-add="${day}">+ Aggiungi</button></div>
+      </div>`).join('')}</div>`;
+  }
+  bindCalendar();
+}
+function shiftMonth(ymd, n) {
+  const [y, m] = ymd.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return dateToYmd(d);
+}
+function cardHtml(p) {
+  return `<div class="post-card st-${p.status}" data-id="${p.id}" draggable="${['draft', 'scheduled', 'failed'].includes(p.status)}" title="${esc(postTitle(p))} · ${ST_LABEL[p.status]}">
+    ${thumbHtml(p)}
+    <div class="meta"><span class="time">${postTime(p)} ${chBadges(enabledCh(p))}</span><span class="ttl">${esc(postTitle(p))}</span></div>
+  </div>`;
+}
+function wcardHtml(p) {
+  return `<div class="wcard st-${p.status}" data-id="${p.id}" draggable="${['draft', 'scheduled', 'failed'].includes(p.status)}">
+    ${thumbHtml(p, 'wimg')}
+    <div class="wbody"><div class="wtime"><span>${postTime(p)}</span>${chBadges(enabledCh(p))}</div>
+    <div class="wttl">${esc(postTitle(p))}</div>${pill(p.status)}</div>
+  </div>`;
+}
+function bindCalendar() {
+  $$('[data-id]', $('#content')).forEach((el) => {
+    el.onclick = () => { location.hash = `post/${el.dataset.id}`; };
+    el.ondragstart = (e) => { e.dataTransfer.setData('text/plain', el.dataset.id); e.dataTransfer.effectAllowed = 'move'; };
+  });
+  $$('[data-add]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); location.hash = `nuovo/${b.dataset.add}`; });
+  $$('[data-week]').forEach((b) => b.onclick = () => { S.cursor = b.dataset.week; S.mode = 'week'; renderCalendar(); });
+  $$('[data-day]').forEach((cell) => {
+    cell.ondragover = (e) => { e.preventDefault(); cell.classList.add('drop'); };
+    cell.ondragleave = () => cell.classList.remove('drop');
+    cell.ondrop = async (e) => {
+      e.preventDefault(); cell.classList.remove('drop');
+      const id = Number(e.dataTransfer.getData('text/plain'));
+      const p = S.posts.find((x) => x.id === id);
+      if (!p || postDay(p) === cell.dataset.day) return;
+      try {
+        await api(`/api/posts/${id}`, { method: 'PUT', body: JSON.stringify({ scheduled_at: localToIso(cell.dataset.day, postTime(p)) }) });
+        await reloadPosts(); renderCalendar();
+        toast(`Spostato a ${fmt(cell.dataset.day, { weekday: 'long', day: 'numeric', month: 'long' })}`, 'ok');
+      } catch (err) { toast(err.message, 'err'); }
+    };
+  });
+}
+
+// ---------------- lista ----------------
+function renderList() {
+  const f = S.listFilter;
+  $('#topbar').innerHTML = `<h1>Lista post</h1><div class="spacer"></div>
+    <div class="seg">${[['upcoming', 'In arrivo'], ['draft', 'Bozze'], ['published', 'Pubblicati'], ['problems', 'Errori'], ['all', 'Tutti']].map(([k, l]) => `<button data-f="${k}" class="${f === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <button class="btn btn-primary" id="newPost">${ICON.plus} Nuovo post</button>`;
+  $$('[data-f]').forEach((b) => b.onclick = () => { S.listFilter = b.dataset.f; renderList(); });
+  $('#newPost').onclick = () => { location.hash = `nuovo/${todayYmd()}`; };
+  const now = new Date().toISOString();
+  let list = S.posts.slice();
+  if (f === 'upcoming') list = list.filter((p) => ['scheduled', 'draft', 'publishing'].includes(p.status) && (!p.scheduled_at || p.scheduled_at >= now.slice(0, 10)));
+  if (f === 'draft') list = list.filter((p) => p.status === 'draft');
+  if (f === 'published') list = list.filter((p) => ['published', 'partial'].includes(p.status)).reverse();
+  if (f === 'problems') list = list.filter((p) => ['failed', 'partial'].includes(p.status));
+  if (!list.length) { $('#content').innerHTML = `<div class="empty"><b>Niente qui</b>Nessun post in questa vista.</div>`; return; }
+  const groups = {};
+  for (const p of list) (groups[postDay(p) || 'Senza data'] ||= []).push(p);
+  const today = todayYmd();
+  $('#content').innerHTML = Object.entries(groups).map(([day, ps]) => `
+    <div class="list-day"><h3 class="${day === today ? 'today' : ''}">${day === 'Senza data' ? day : (day === today ? 'Oggi · ' : '') + fmt(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h3>
+    ${ps.map((p) => `<div class="row" data-id="${p.id}">
+      <span class="t">${postTime(p)}</span>${thumbHtml(p)}
+      <div class="txt"><b>${esc(postTitle(p))}</b><span>${esc(p.series ? `Serie: ${p.series}` : (p.channels[enabledCh(p)[0]]?.text || '').slice(0, 140))}</span></div>
+      ${chBadges(enabledCh(p), true)}${pill(p.status)}
+    </div>`).join('')}</div>`).join('');
+  $$('.row').forEach((r) => r.onclick = () => { location.hash = `post/${r.dataset.id}`; });
+}
+
+// ---------------- media ----------------
+function mediaThumb(m) {
+  if (m.kind === 'image') return `<div class="mimg" style="background-image:url('${m.url}')"></div>`;
+  if (m.kind === 'video') return `<div class="mimg"><video src="${m.url}#t=0.5" muted preload="metadata"></video></div>`;
+  return `<div class="mimg"><div class="pdf-ph">${ICON.pdf}PDF</div></div>`;
+}
+function fmtSize(b) { return b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.round(b / 1024)} KB`; }
+function renderMedia() {
+  $('#topbar').innerHTML = `<h1>Libreria media</h1><div class="spacer"></div><span class="muted">${S.media.length} file</span>`;
+  $('#content').innerHTML = `${dropzoneHtml()}
+    <div class="media-grid">${S.media.map((m) => `<div class="mtile" data-mid="${m.id}" title="${esc(m.name)}">
+      ${mediaThumb(m)}<div class="mname"><span class="kind ${m.kind}">${m.kind === 'image' ? 'img' : m.kind}</span>${esc(m.name)}</div>
+      <button class="btn btn-icon btn-sm del" data-del="${m.id}" title="Elimina">${ICON.trash}</button></div>`).join('')}</div>`;
+  bindDropzone($('#content'), async () => { S.media = await api('/api/media'); renderMedia(); });
+  $$('.mtile').forEach((t) => t.onclick = () => window.open(S.media.find((m) => m.id === t.dataset.mid).url, '_blank'));
+  $$('[data-del]').forEach((b) => b.onclick = async (e) => {
+    e.stopPropagation();
+    if (!confirm('Eliminare questo file dalla libreria?')) return;
+    try { await api(`/api/media/${b.dataset.del}`, { method: 'DELETE' }); S.media = S.media.filter((m) => m.id !== b.dataset.del); renderMedia(); toast('File eliminato'); } catch (err) { toast(err.message, 'err'); }
+  });
+}
+function dropzoneHtml() {
+  return `<div class="dropzone" data-dz><b>Trascina qui i file</b> oppure clicca per sceglierli<br><span style="font-size:12px">JPG, PNG, WEBP (convertite in JPG per Instagram) · MP4/MOV · PDF per LinkedIn</span>
+    <input type="file" multiple hidden accept="image/*,video/mp4,video/quicktime,application/pdf"><div class="progress hidden"><i></i></div></div>`;
+}
+function bindDropzone(root, after) {
+  const dz = $('[data-dz]', root);
+  const input = $('input', dz);
+  dz.onclick = () => input.click();
+  input.onchange = () => uploadFiles([...input.files], dz, after);
+  dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('over'); };
+  dz.ondragleave = () => dz.classList.remove('over');
+  dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove('over'); uploadFiles([...e.dataTransfer.files], dz, after); };
+}
+async function toJpeg(file) {
+  if (!file.type.startsWith('image/') || file.type === 'image/jpeg') return file;
+  const img = await createImageBitmap(file);
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.93));
+  return new File([blob], file.name.replace(/\.[a-z0-9]+$/i, '') + '.jpg', { type: 'image/jpeg' });
+}
+function uploadOne(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', '/api/media');
+    x.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+    x.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch {} x.status < 300 ? resolve(d) : reject(new Error(d.error || `Errore ${x.status}`)); };
+    x.onerror = () => reject(new Error('Upload interrotto'));
+    x.send(file);
+  });
+}
+async function uploadFiles(files, dz, after) {
+  if (!files.length) return;
+  const bar = $('.progress', dz); const fill = $('i', bar);
+  bar.classList.remove('hidden');
+  const done = [];
+  for (let i = 0; i < files.length; i++) {
+    try {
+      const f = await toJpeg(files[i]);
+      const m = await uploadOne(f, (r) => { fill.style.width = `${((i + r) / files.length) * 100}%`; });
+      done.push(m);
+    } catch (err) { toast(`${files[i].name}: ${err.message}`, 'err'); }
+  }
+  fill.style.width = '100%';
+  setTimeout(() => { bar.classList.add('hidden'); fill.style.width = '0'; }, 500);
+  if (done.length) toast(`${done.length} file caricat${done.length === 1 ? 'o' : 'i'}`, 'ok');
+  S.media = [...done, ...S.media];
+  after && after(done);
+}
+
+// ---------------- connessioni ----------------
+const CRED = {
+  linkedin: { id: 'linkedin_client_id', secret: 'linkedin_client_secret', idL: 'Client ID', secretL: 'Client Secret', where: 'LinkedIn Developers → la tua app → Auth', url: 'https://www.linkedin.com/developers/apps' },
+  instagram: { id: 'instagram_app_id', secret: 'instagram_app_secret', idL: 'ID app Instagram', secretL: 'Chiave segreta app Instagram', where: 'Meta for Developers → app → Instagram → Configurazione API con login Instagram', url: 'https://developers.facebook.com/apps' },
+  threads: { id: 'threads_app_id', secret: 'threads_app_secret', idL: 'ID app Threads', secretL: 'Chiave segreta app Threads', where: 'Meta for Developers → app → Casi d\'uso → Threads → Impostazioni', url: 'https://developers.facebook.com/apps' },
+};
+async function renderConnections() {
+  $('#topbar').innerHTML = `<h1>Connessioni</h1>`;
+  const [status, settings] = await Promise.all([api('/api/status'), api('/api/settings')]);
+  S.status = status; renderNavDots(); renderBanner();
+  const card = (k) => {
+    const x = status.connections[k]; const c = CRED[k];
+    const days = x.expires_at ? relDays(x.expires_at) : null;
+    const pct = days == null ? 0 : Math.max(0, Math.min(100, (days / 60) * 100));
+    const barCls = x.expired || days < 3 ? 'err' : days < 10 ? 'warn' : '';
+    return `<div class="card">
+      <h2><span class="ch ch-${k} ch-lg">${ICON[k]}</span>${CH_NAME[k]}</h2>
+      <p class="sub">${esc(x.note)}</p>
+      ${x.connected ? `<div class="acct"><div class="avatar" style="${x.picture ? `background-image:url('${esc(x.picture)}')` : 'background:#888'}">${x.picture ? '' : esc((x.account || '?').replace('@', '')[0] || '?')}</div>
+        <div style="flex:1"><b>${esc(x.account || 'Account collegato')}</b>
+        <div class="expbar"><i class="${barCls}" style="width:${pct}%"></i></div>
+        <small class="muted">${x.expired ? '⚠️ Scaduto' : `Scade il ${fmt(isoToLocal(x.expires_at).date, { day: 'numeric', month: 'long' })} · ${days} giorni`}</small></div></div>` :
+        `<div class="acct"><div class="avatar" style="background:#CCC">?</div><div><b>Non collegato</b><br><small class="muted">${x.configured ? 'Credenziali inserite: ora collega l\'account.' : 'Inserisci prima le credenziali qui sotto.'}</small></div></div>`}
+      <div style="display:flex;gap:8px">
+        <a class="btn ${x.connected && !x.expired ? '' : 'btn-primary'}" href="/oauth/${k}/start" ${x.configured ? '' : 'onclick="return false" style="opacity:.5;pointer-events:none"'}>${x.connected ? (k === 'linkedin' ? 'Rinnova (60 giorni)' : 'Ricollega') : 'Collega account'}</a>
+        ${x.connected ? `<button class="btn btn-ghost btn-danger" data-disc="${k}">Scollega</button>` : ''}
+      </div>
+      <details class="creds" ${x.configured ? '' : 'open'}><summary>Credenziali app</summary>
+        <p class="helper">Dove trovarle: <a href="${c.url}" target="_blank">${esc(c.where)}</a></p>
+        <label class="field"><span>${c.idL}</span><input type="text" data-set="${c.id}" value="${esc(settings[c.id] || '')}"></label>
+        <label class="field"><span>${c.secretL}</span><input type="password" data-set="${c.secret}" value="${esc(settings[c.secret] || '')}" placeholder="Incolla la chiave segreta"></label>
+        <div class="field"><span>URL di reindirizzamento da inserire nell'app</span>
+          <div class="copy"><input type="text" readonly value="${esc(status.redirects[k])}"><button class="btn btn-sm" data-copy="${esc(status.redirects[k])}">${ICON.copy}</button></div></div>
+        <button class="btn btn-sm btn-primary" data-save="${k}">Salva credenziali</button>
+      </details>
+    </div>`;
+  };
+  $('#content').innerHTML = `<div class="conn-grid">${CH.map(card).join('')}
+    <div class="card"><h2>🤖 Collegamento con Claude (MCP)</h2>
+      <p class="sub">Aggiungi questo indirizzo in Claude → Impostazioni → Connettori → Aggiungi connettore personalizzato. È una chiave: non condividerla.</p>
+      <div class="copy"><input type="text" readonly value="${esc(status.mcp_url)}" id="mcpUrl"><button class="btn btn-sm" data-copy="${esc(status.mcp_url)}">${ICON.copy}</button></div>
+      <p class="helper">Con questo connettore Claude può caricare media, creare, modificare e programmare i post al posto tuo.</p>
+    </div>
+    <div class="card"><h2>⚙️ Avanzate</h2><p class="sub">Versioni delle API. Cambiale solo se una piattaforma lo richiede.</p>
+      <div class="row2"><label class="field"><span>Versione API LinkedIn</span><input type="text" data-set="linkedin_version" value="${esc(settings.linkedin_version || '')}" placeholder="202605"></label>
+      <label class="field"><span>Versione API Instagram</span><input type="text" data-set="instagram_version" value="${esc(settings.instagram_version || '')}" placeholder="v23.0"></label></div>
+      <button class="btn btn-sm" data-save="adv">Salva</button>
+    </div></div>`;
+  $$('[data-copy]').forEach((b) => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast('Copiato'); });
+  $$('[data-disc]').forEach((b) => b.onclick = async () => {
+    if (!confirm(`Scollegare ${CH_NAME[b.dataset.disc]}?`)) return;
+    await api(`/api/disconnect/${b.dataset.disc}`, { method: 'POST' }); renderConnections();
+  });
+  $$('[data-save]').forEach((b) => b.onclick = async () => {
+    const box = b.closest('.card'); const body = {};
+    $$('[data-set]', box).forEach((i) => { body[i.dataset.set] = i.value; });
+    try { await api('/api/settings', { method: 'PUT', body: JSON.stringify(body) }); toast('Salvato', 'ok'); renderConnections(); } catch (err) { toast(err.message, 'err'); }
+  });
+}
+
+// ---------------- editor ----------------
+let ED = null; // { post, draft, tab, dirty }
+
+function blankDraft(day) {
+  return {
+    id: null, title: '', series: '', notes: '', status: 'scheduled',
+    date: day || todayYmd(), time: '09:00',
+    channels: { linkedin: { enabled: true, text: '', media: [] }, instagram: { enabled: false, text: '', media: [] }, threads: { enabled: false, text: '', media: [] } },
+    results: {}, metrics: {}, media: {},
+  };
+}
+async function openEditor(id, day) {
+  let draft;
+  if (id) {
+    let p = S.posts.find((x) => x.id === id);
+    try { p = await api(`/api/posts/${id}`); } catch (e) { toast(e.message, 'err'); location.hash = lastViewHash; return; }
+    const l = isoToLocal(p.scheduled_at);
+    draft = { ...structuredClone(p), date: l.date || todayYmd(), time: l.time || '09:00' };
+    if (draft.status !== 'draft' && draft.status !== 'scheduled') draft.origStatus = draft.status;
+    if (draft.status === 'failed') draft.status = 'scheduled';
+  } else {
+    draft = blankDraft(day);
+  }
+  ED = { draft, tab: CH.find((c) => draft.channels[c].enabled) || 'linkedin', dirty: false };
+  renderEditor();
+}
+function closeEditor(silent) {
+  $('.overlay:not(.modal-ov)')?.remove(); $('.drawer')?.remove(); ED = null;
+  if (!silent) location.hash = lastViewHash;
+}
+function mediaById(id) { return ED.draft.media[id] || S.media.find((m) => m.id === id); }
+function isLocked() { return ['published', 'partial', 'publishing'].includes(ED.draft.origStatus || ED.draft.status) && ED.draft.status !== 'scheduled' && ED.draft.status !== 'draft'; }
+
+function clientIssues(d) {
+  const out = [];
+  const on = CH.filter((c) => d.channels[c].enabled);
+  if (!on.length) out.push('Seleziona almeno un canale.');
+  if (!d.date) out.push('Manca la data.');
+  for (const c of on) {
+    const ch = d.channels[c]; const ms = ch.media.map(mediaById).filter(Boolean); const k = ms.map((m) => m.kind);
+    if (ch.text.length > CH_LIMIT[c]) out.push(`${CH_NAME[c]}: testo troppo lungo (${ch.text.length}/${CH_LIMIT[c]}).`);
+    if (c === 'linkedin') {
+      if (!ch.text.trim() && !ms.length) out.push('LinkedIn: scrivi il testo del post.');
+      if (k.includes('pdf') && k.length > 1) out.push('LinkedIn: il PDF va pubblicato da solo.');
+      if (k.includes('video') && k.length > 1) out.push('LinkedIn: il video va pubblicato da solo.');
+    }
+    if (c === 'instagram') {
+      if (!ms.length) out.push('Instagram: aggiungi almeno un\'immagine o un video.');
+      if (k.includes('pdf')) out.push('Instagram: niente PDF, usa le immagini delle slide.');
+      if (ms.some((m) => m.kind === 'image' && m.mime !== 'image/jpeg')) out.push('Instagram: le immagini devono essere JPEG.');
+      if (ms.length > 10) out.push('Instagram: massimo 10 elementi.');
+    }
+    if (c === 'threads') {
+      if (!ch.text.trim() && !ms.length) out.push('Threads: scrivi il testo.');
+      if (k.includes('pdf')) out.push('Threads: niente PDF.');
+      if (ms.length > 20) out.push('Threads: massimo 20 elementi.');
+    }
+  }
+  if (d.status === 'scheduled' && d.date && localToIso(d.date, d.time) < new Date().toISOString() && !d.id) out.push('Data/ora nel passato: il post uscirà subito dopo il salvataggio.');
+  return out;
+}
+const CH_HELP = {
+  linkedin: 'Carosello = 1 PDF da solo. Oppure 1-20 immagini, oppure 1 video.',
+  instagram: '1 immagine = post · 2-10 immagini/video = carosello · 1 video = Reel. Formato consigliato 4:5.',
+  threads: 'Max 500 caratteri. Solo testo, 1 immagine/video, oppure carosello fino a 20.',
+};
+
+function renderEditor() {
+  const d = ED.draft;
+  const locked = isLocked();
+  const isNew = !d.id;
+  $('.overlay:not(.modal-ov)')?.remove(); $('.drawer')?.remove();
+  const ov = document.createElement('div'); ov.className = 'overlay';
+  ov.onclick = () => tryClose();
+  const dr = document.createElement('div'); dr.className = 'drawer';
+  const issues = locked ? [] : clientIssues(d);
+  dr.innerHTML = `
+    <div class="drawer-head">
+      <h2>${isNew ? 'Nuovo post' : esc(postTitle(d))}</h2>
+      ${!isNew ? pill(d.origStatus || d.status) : ''}
+      <button class="btn btn-icon btn-ghost" id="edClose" title="Chiudi (Esc)">${ICON.close}</button>
+    </div>
+    <div class="drawer-body">
+      <div class="ed-form">
+        ${locked ? `<div class="issues" style="background:#EEF9F2;border-color:#BFE6CF;color:#0F5F38">Questo post è già uscito: puoi modificare solo titolo, serie e note. ${d.status === 'partial' ? 'I canali in errore si possono ritentare con "Riprova".' : ''}</div>` : ''}
+        ${issues.length ? `<div class="issues"><b>Da sistemare prima di programmare</b><ul>${issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>` : ''}
+
+        <div class="section">
+          <p class="section-title">🗓️ Quando</p>
+          <div class="row2">
+            <label class="field"><span>Giorno</span><input type="date" id="edDate" value="${d.date}" ${locked ? 'disabled' : ''}></label>
+            <label class="field"><span>Ora (Italia)</span><input type="time" id="edTime" value="${d.time}" step="300" ${locked ? 'disabled' : ''}></label>
+          </div>
+          ${locked ? '' : `<div class="status-pick">
+            <label class="st-scheduled ${d.status === 'scheduled' ? 'on' : ''}"><input type="radio" name="st" value="scheduled" ${d.status === 'scheduled' ? 'checked' : ''}><b>✅ Programmato</b><span>Esce da solo all'orario indicato</span></label>
+            <label class="st-draft ${d.status === 'draft' ? 'on' : ''}"><input type="radio" name="st" value="draft" ${d.status === 'draft' ? 'checked' : ''}><b>📝 Bozza</b><span>Resta ferma finché non la approvi</span></label>
+          </div>`}
+        </div>
+
+        <div class="section">
+          <p class="section-title">✍️ Contenuto per canale</p>
+          <div class="ch-tabs">${CH.map((c) => `<div class="ch-tab ${ED.tab === c ? 'active' : ''} ${d.channels[c].enabled ? '' : 'off'}" data-tab="${c}">
+            <span class="ch ch-${c} ch-lg">${ICON[c]}</span>${CH_NAME[c]}
+            <label class="toggle" title="Pubblica su ${CH_NAME[c]}"><input type="checkbox" data-en="${c}" ${d.channels[c].enabled ? 'checked' : ''} ${locked ? 'disabled' : ''}><i></i></label>
+          </div>`).join('')}</div>
+          ${channelPanel(ED.tab, locked)}
+        </div>
+
+        <div class="section">
+          <p class="section-title">🏷️ Dettagli interni</p>
+          <div class="row2">
+            <label class="field"><span>Titolo (solo per te)</span><input type="text" id="edTitle" value="${esc(d.title)}" placeholder="Es. Smetti di usare il nero puro"></label>
+            <label class="field"><span>Serie del piano editoriale</span><input type="text" id="edSeries" value="${esc(d.series)}" placeholder="Es. Smetti di…" list="seriesList"></label>
+          </div>
+          <datalist id="seriesList">${[...new Set(S.posts.map((p) => p.series).filter(Boolean))].map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
+          <label class="field"><span>Note</span><input type="text" id="edNotes" value="${esc(d.notes)}" placeholder="Fonte, idea, riferimento…"></label>
+        </div>
+
+        ${!isNew && Object.keys(d.results || {}).length ? resultsHtml(d) : ''}
+      </div>
+      <div class="ed-prev" id="edPrev"></div>
+    </div>
+    <div class="drawer-foot">
+      ${!isNew ? `<button class="btn btn-ghost btn-danger" id="edDel">${ICON.trash} Elimina</button><button class="btn btn-ghost" id="edDup">${ICON.copy} Duplica</button>` : ''}
+      <div class="spacer"></div>
+      ${!isNew && (d.origStatus || d.status) !== 'published' ? `<button class="btn" id="edPub" title="Pubblica adesso, senza aspettare l'orario">${ICON.send} ${['failed', 'partial'].includes(d.origStatus) ? 'Riprova ora' : 'Pubblica ora'}</button>` : ''}
+      <button class="btn" id="edCancel">Annulla</button>
+      <button class="btn ${d.status === 'scheduled' && !locked ? 'btn-accent' : 'btn-primary'}" id="edSave">${locked ? 'Salva dettagli' : d.status === 'scheduled' ? 'Programma' : 'Salva bozza'}</button>
+    </div>`;
+  document.body.append(ov, dr);
+  bindEditor(dr, locked);
+  renderPreview();
+}
+
+function channelPanel(c, locked) {
+  const ch = ED.draft.channels[c];
+  const lim = CH_LIMIT[c];
+  const others = CH.filter((x) => x !== c && ED.draft.channels[x].text.trim());
+  return `<div class="ch-panel">
+    <label class="field"><span>Testo ${c === 'instagram' ? '(didascalia)' : 'del post'}</span>
+      <textarea id="edText" placeholder="Scrivi il testo per ${CH_NAME[c]}…" ${locked ? 'disabled' : ''}>${esc(ch.text)}</textarea></label>
+    <div class="counter ${ch.text.length > lim ? 'over' : ''}" id="edCount">${ch.text.length} / ${lim}</div>
+    ${!locked && others.length ? `<div class="mini-actions" style="margin:-4px 0 12px">${others.map((o) => `<button class="btn btn-sm btn-ghost" data-copytext="${o}">↳ Usa testo di ${CH_NAME[o]}</button>`).join('')}</div>` : ''}
+    <div class="field"><span>Media ${ch.media.length ? `(${ch.media.length})` : ''} · trascina per riordinare</span>
+      <div class="strip" id="edStrip">${ch.media.map((id, i) => { const m = mediaById(id); return `<div class="mi" draggable="${!locked}" data-i="${i}" style="${m?.kind === 'image' ? `background-image:url('${m.url}')` : ''}">
+        ${!m ? '<span style="font-size:11px;color:#c00">mancante</span>' : m.kind === 'video' ? `<video src="${m.url}#t=0.5" muted preload="metadata"></video>` : m.kind === 'pdf' ? `<div class="pdf-ph" style="transform:scale(.8)">${ICON.pdf}PDF</div>` : ''}
+        <span class="n">${i + 1}</span>${locked ? '' : `<button class="x" data-rm="${i}" title="Togli">✕</button>`}</div>`; }).join('')}
+        ${locked ? '' : `<button class="add" id="edAddMedia">${ICON.plus.replace('<svg', '<svg width="20" height="20"')}Aggiungi</button>`}
+      </div>
+      <p class="helper">${CH_HELP[c]}</p>
+      ${!locked && c !== 'linkedin' && ED.draft.channels.linkedin.media.length && !ch.media.length ? `<button class="btn btn-sm btn-ghost" data-copymedia="linkedin">↳ Usa le immagini di LinkedIn</button>` : ''}
+      ${!locked && c === 'threads' && ED.draft.channels.instagram.media.length && !ch.media.length ? `<button class="btn btn-sm btn-ghost" data-copymedia="instagram">↳ Usa i media di Instagram</button>` : ''}
+    </div></div>`;
+}
+
+function resultsHtml(d) {
+  const rows = CH.filter((c) => d.results[c]).map((c) => {
+    const r = d.results[c];
+    const met = d.metrics?.[c];
+    const metHtml = met && !met.error && !met.note ? `<div class="metrics">${Object.entries(met).filter(([k]) => k !== 'updated_at').map(([k, v]) => `<div class="metric"><b>${v ?? '–'}</b><span>${esc({ views: 'Visualizz.', reach: 'Copertura', likes: 'Like', comments: 'Commenti', shares: 'Condivis.', saved: 'Salvati', total_interactions: 'Interazioni', replies: 'Risposte', reposts: 'Repost', quotes: 'Citazioni' }[k] || k)}</span></div>`).join('')}</div>` : met?.note ? `<p class="helper">${esc(met.note)}</p>` : met?.error ? `<p class="helper">Metriche: ${esc(met.error)}</p>` : '';
+    return `<div><div class="result"><span class="ch ch-${c} ch-lg">${ICON[c]}</span>
+      ${r.status === 'published' ? `<span>Pubblicato ${r.at ? `il ${new Date(r.at).toLocaleString('it-IT', { timeZone: TZ, dateStyle: 'medium', timeStyle: 'short' })}` : ''}</span>${r.url ? `<a href="${esc(r.url)}" target="_blank" style="margin-left:auto">Apri il post ↗</a>` : ''}` : `<span class="err">❌ ${esc(r.error || 'Errore')}</span>`}
+    </div>${metHtml}</div>`;
+  }).join('');
+  const anyPub = CH.some((c) => d.results[c]?.status === 'published');
+  return `<div class="section"><p class="section-title">📊 Esito e statistiche ${anyPub ? '<button class="btn btn-sm" id="edMetrics" style="margin-left:auto">Aggiorna statistiche</button>' : ''}</p><div class="results">${rows}</div></div>`;
+}
+
+function bindEditor(dr, locked) {
+  const d = ED.draft;
+  const mark = () => { ED.dirty = true; };
+  $('#edClose', dr).onclick = tryClose;
+  $('#edCancel', dr).onclick = tryClose;
+  $('#edTitle', dr).oninput = (e) => { d.title = e.target.value; mark(); };
+  $('#edSeries', dr).oninput = (e) => { d.series = e.target.value; mark(); };
+  $('#edNotes', dr).oninput = (e) => { d.notes = e.target.value; mark(); };
+  if (!locked) {
+    $('#edDate', dr).onchange = (e) => { d.date = e.target.value; mark(); renderEditorKeep(); };
+    $('#edTime', dr).onchange = (e) => { d.time = e.target.value; mark(); renderPreview(); };
+    $$('input[name=st]', dr).forEach((r) => r.onchange = () => { d.status = r.value; mark(); renderEditorKeep(); });
+    $$('[data-en]', dr).forEach((t) => {
+      t.onclick = (e) => e.stopPropagation();
+      t.onchange = () => { d.channels[t.dataset.en].enabled = t.checked; if (t.checked) ED.tab = t.dataset.en; mark(); renderEditorKeep(); };
+    });
+    const ta = $('#edText', dr);
+    ta.oninput = () => {
+      d.channels[ED.tab].text = ta.value; mark();
+      const cnt = $('#edCount', dr); const lim = CH_LIMIT[ED.tab];
+      cnt.textContent = `${ta.value.length} / ${lim}`; cnt.classList.toggle('over', ta.value.length > lim);
+      renderPreview();
+    };
+    ta.onblur = () => renderIssuesOnly();
+    $$('[data-copytext]', dr).forEach((b) => b.onclick = () => { d.channels[ED.tab].text = d.channels[b.dataset.copytext].text; mark(); renderEditorKeep(); });
+    $$('[data-copymedia]', dr).forEach((b) => b.onclick = () => {
+      d.channels[ED.tab].media = d.channels[b.dataset.copymedia].media.filter((id) => { const m = mediaById(id); return m && m.kind !== 'pdf'; });
+      mark(); renderEditorKeep();
+    });
+    $$('[data-rm]', dr).forEach((b) => b.onclick = () => { d.channels[ED.tab].media.splice(Number(b.dataset.rm), 1); mark(); renderEditorKeep(); });
+    $('#edAddMedia', dr).onclick = () => openPicker(ED.tab);
+    // riordino
+    let from = null;
+    $$('#edStrip .mi', dr).forEach((el) => {
+      el.ondragstart = () => { from = Number(el.dataset.i); el.classList.add('dragging'); };
+      el.ondragend = () => el.classList.remove('dragging');
+      el.ondragover = (e) => e.preventDefault();
+      el.ondrop = (e) => {
+        e.preventDefault(); const to = Number(el.dataset.i);
+        if (from == null || from === to) return;
+        const arr = d.channels[ED.tab].media; const [x] = arr.splice(from, 1); arr.splice(to, 0, x);
+        mark(); renderEditorKeep();
+      };
+    });
+  }
+  $$('[data-tab]', dr).forEach((t) => t.onclick = () => { ED.tab = t.dataset.tab; renderEditorKeep(); });
+  $('#edSave', dr).onclick = saveEditor;
+  $('#edDel', dr)?.addEventListener('click', async () => {
+    if (!confirm('Eliminare questo post? Se è già pubblicato, resta comunque sui social.')) return;
+    await api(`/api/posts/${d.id}`, { method: 'DELETE' }); await reloadPosts(); toast('Post eliminato'); ED.dirty = false; closeEditor(); renderView();
+  });
+  $('#edDup', dr)?.addEventListener('click', async () => {
+    const p = await api(`/api/posts/${d.id}/duplicate`, { method: 'POST' }); await reloadPosts(); toast('Duplicato come bozza', 'ok'); ED.dirty = false; location.hash = `post/${p.id}`;
+  });
+  $('#edPub', dr)?.addEventListener('click', async (e) => {
+    if (ED.dirty && !confirm('Hai modifiche non salvate: le salvo prima di pubblicare?')) return;
+    if (!confirm('Pubblicare adesso sui canali attivi?')) return;
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = 'Pubblicazione…';
+    try {
+      if (ED.dirty) await persist();
+      const p = await api(`/api/posts/${d.id}/publish`, { method: 'POST' });
+      await reloadPosts();
+      toast(p.status === 'published' ? 'Pubblicato! 🎉' : p.status === 'partial' ? 'Pubblicato solo in parte: controlla gli errori' : 'Pubblicazione fallita: vedi errori', p.status === 'published' ? 'ok' : 'err');
+      ED.dirty = false; openEditor(d.id); renderView();
+    } catch (err) { toast(err.message, 'err'); btn.disabled = false; }
+  });
+  $('#edMetrics', dr)?.addEventListener('click', async (e) => {
+    e.currentTarget.disabled = true;
+    try { await api(`/api/posts/${d.id}/metrics`, { method: 'POST' }); openEditor(d.id); } catch (err) { toast(err.message, 'err'); }
+  });
+}
+function renderEditorKeep() {
+  const f = $('.ed-form'); const top = f ? f.scrollTop : 0;
+  renderEditor();
+  $('.ed-form').scrollTop = top;
+  $('.drawer').style.animation = 'none';
+}
+function renderIssuesOnly() {
+  const f = $('.ed-form'); if (!f || isLocked()) return;
+  const issues = clientIssues(ED.draft);
+  const old = $('.issues', f);
+  const html = issues.length ? `<div class="issues"><b>Da sistemare prima di programmare</b><ul>${issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>` : '';
+  if (old) old.outerHTML = html || '<span></span>'; else if (html) f.insertAdjacentHTML('afterbegin', html);
+}
+function tryClose() {
+  if (ED?.dirty && !confirm('Chiudere senza salvare le modifiche?')) return;
+  closeEditor();
+}
+async function persist() {
+  const d = ED.draft;
+  const body = isLocked()
+    ? { title: d.title, series: d.series, notes: d.notes }
+    : { title: d.title, series: d.series, notes: d.notes, status: d.status, scheduled_at: localToIso(d.date, d.time), channels: d.channels };
+  const p = d.id ? await api(`/api/posts/${d.id}`, { method: 'PUT', body: JSON.stringify(body) }) : await api('/api/posts', { method: 'POST', body: JSON.stringify(body) });
+  ED.dirty = false;
+  d.id = p.id;
+  return p;
+}
+async function saveEditor() {
+  const d = ED.draft;
+  if (!isLocked() && d.status === 'scheduled') {
+    const blocking = clientIssues(d).filter((i) => !i.startsWith('Data/ora nel passato'));
+    if (blocking.length) { toast('Sistema i punti evidenziati oppure salva come bozza', 'err'); renderIssuesOnly(); $('.ed-form').scrollTop = 0; return; }
+  }
+  const btn = $('#edSave'); btn.disabled = true;
+  try {
+    const p = await persist();
+    await reloadPosts();
+    toast(isLocked() ? 'Salvato' : p.status === 'scheduled' ? `Programmato per ${fmt(d.date, { weekday: 'long', day: 'numeric', month: 'long' })} alle ${d.time}` : 'Bozza salvata', 'ok');
+    S.cursor = d.date;
+    closeEditor(); renderView();
+  } catch (err) { toast(err.message, 'err'); btn.disabled = false; }
+}
+
+// ---------------- picker media ----------------
+function openPicker(channel) {
+  const allowPdf = channel === 'linkedin';
+  const sel = [];
+  const ov = document.createElement('div'); ov.className = 'overlay modal-ov';
+  const md = document.createElement('div'); md.className = 'modal';
+  const close = () => { ov.remove(); md.remove(); };
+  ov.onclick = close;
+  const draw = () => {
+    const list = S.media.filter((m) => allowPdf || m.kind !== 'pdf');
+    md.innerHTML = `<div class="modal-head"><h3>Aggiungi media a ${CH_NAME[channel]}</h3><button class="btn btn-icon btn-ghost" data-x>${ICON.close}</button></div>
+      <div class="modal-body">${dropzoneHtml()}
+        ${list.length ? `<div class="media-grid">${list.map((m) => { const n = sel.indexOf(m.id); return `<div class="mtile ${n >= 0 ? 'sel' : ''}" data-pick="${m.id}" title="${esc(m.name)}">${mediaThumb(m)}${n >= 0 ? `<span class="num">${n + 1}</span>` : ''}<div class="mname"><span class="kind ${m.kind}">${m.kind === 'image' ? 'img' : m.kind}</span>${esc(m.name)}</div></div>`; }).join('')}</div>` : '<p class="muted" style="text-align:center;margin-top:20px">La libreria è vuota: carica i file qui sopra.</p>'}
+        ${allowPdf ? '' : '<p class="helper">I PDF non sono mostrati: questo canale accetta solo immagini e video.</p>'}
+      </div>
+      <div class="modal-foot"><span class="muted" style="margin-right:auto">${sel.length ? `${sel.length} selezionat${sel.length === 1 ? 'o' : 'i'} · l'ordine dei clic è l'ordine delle slide` : 'Clicca i file nell\'ordine in cui vuoi le slide'}</span>
+        <button class="btn" data-x>Annulla</button><button class="btn btn-primary" id="pickOk" ${sel.length ? '' : 'disabled'}>Aggiungi ${sel.length || ''}</button></div>`;
+    $$('[data-x]', md).forEach((b) => b.onclick = close);
+    $$('[data-pick]', md).forEach((t) => t.onclick = () => { const i = sel.indexOf(t.dataset.pick); i >= 0 ? sel.splice(i, 1) : sel.push(t.dataset.pick); draw(); });
+    bindDropzone(md, (done) => { for (const m of done) if (allowPdf || m.kind !== 'pdf') sel.push(m.id); draw(); });
+    $('#pickOk', md).onclick = () => {
+      for (const id of sel) { const m = S.media.find((x) => x.id === id); if (m) ED.draft.media[id] = m; }
+      ED.draft.channels[channel].media.push(...sel);
+      ED.dirty = true; close(); renderEditorKeep();
+    };
+  };
+  draw();
+  document.body.append(ov, md);
+}
+
+// ---------------- anteprime ----------------
+function fmtText(t, cls) {
+  return esc(t).replace(/(#[\p{L}\p{N}_]+)/gu, `<span class="tag">$1</span>`).replace(/(@[\w.]+)/g, `<span class="tag">$1</span>`);
+}
+function account(c) {
+  const a = S.status?.connections?.[c] || {};
+  const name = c === 'linkedin' ? (a.account || 'Fabio Fregoni') : (a.account || '@fabiofregoni').replace(/^@/, '');
+  return { name, pic: a.picture };
+}
+function renderPreview() {
+  const box = $('#edPrev'); if (!box) return;
+  const d = ED.draft;
+  const on = CH.filter((c) => d.channels[c].enabled);
+  if (!on.length) { box.innerHTML = '<div class="pv-empty">Attiva almeno un canale per vedere l\'anteprima</div>'; return; }
+  const when = d.date ? `${fmt(d.date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${d.time}` : '';
+  box.innerHTML = on.map((c) => `<div class="prev-label">${CH_NAME[c]} · ${when}</div>${({ linkedin: pvLinkedin, instagram: pvInstagram, threads: pvThreads })[c](d.channels[c])}`).join('');
+  $$('.carousel', box).forEach(bindCarousel);
+  $$('[data-more]', box).forEach((b) => b.onclick = () => { b.parentElement.innerHTML = b.parentElement.dataset.full; });
+}
+function avatarHtml(a, round = true) {
+  return `<div class="avatar" style="${a.pic ? `background-image:url('${esc(a.pic)}');background-size:cover` : ''}">${a.pic ? '' : esc(a.name.replace('@', '')[0]?.toUpperCase() || 'F')}</div>`;
+}
+function pvLinkedin(ch) {
+  const a = account('linkedin');
+  const ms = ch.media.map(mediaById).filter(Boolean);
+  const full = fmtText(ch.text);
+  const cut = ch.text.length > 210 ? `${fmtText(ch.text.slice(0, 210))}… <span class="more-btn" data-more>altro</span>` : full;
+  let media = '';
+  if (ms[0]?.kind === 'pdf') media = `<div class="pv-doc"><iframe src="${ms[0].url}#toolbar=0&navpanes=0&view=FitH" loading="lazy" title="PDF"></iframe><div class="doc-bar"><span>${esc(ms[0].name.replace(/\.pdf$/i, ''))}</span><span>Documento PDF</span></div></div>`;
+  else if (ms[0]?.kind === 'video') media = `<video src="${ms[0].url}" controls muted playsinline></video>`;
+  else if (ms.length === 1) media = `<img src="${ms[0].url}" alt="">`;
+  else if (ms.length > 1) media = `<div class="grid2">${ms.slice(0, 4).map((m) => `<img src="${m.url}" alt="">`).join('')}</div>`;
+  return `<div class="pv"><div class="pv-head">${avatarHtml(a)}<div><b>${esc(a.name)}</b><small>Ora · 🌐</small></div></div>
+    <div class="pv-text" data-full="${esc(full)}">${cut || '<span style="color:#aaa">Il testo del post apparirà qui…</span>'}</div>
+    <div class="pv-media">${media}</div>
+    <div class="pv-foot"><span>👍 Consiglia</span><span>💬 Commenta</span><span>🔁 Diffondi</span><span>✈️ Invia</span></div></div>`;
+}
+function slideHtml(m) {
+  return `<div class="slide">${m.kind === 'video' ? `<video src="${m.url}" muted playsinline loop controls></video>` : `<img src="${m.url}" alt="">`}</div>`;
+}
+function pvInstagram(ch) {
+  const a = account('instagram');
+  const ms = ch.media.map(mediaById).filter((m) => m && m.kind !== 'pdf');
+  const reel = ms.length === 1 && ms[0].kind === 'video';
+  const full = fmtText(ch.text);
+  const short = ch.text.length > 125 ? `${fmtText(ch.text.slice(0, 125))}… <span class="more-btn" data-more>altro</span>` : full;
+  return `<div class="pv ig"><div class="pv-head"><div class="avatar"><span style="${a.pic ? `background-image:url('${esc(a.pic)}')` : ''}"></span></div><b>${esc(a.name)}</b></div>
+    ${ms.length ? `<div class="carousel" data-i="0" style="${reel ? 'aspect-ratio:9/16' : ''}"><div class="track">${ms.map(slideHtml).join('')}</div>
+      ${reel ? '<span class="reel-badge">▶ Reel</span>' : ''}
+      ${ms.length > 1 ? `<button class="nav l">‹</button><button class="nav r">›</button><span class="cnt">1/${ms.length}</span>` : ''}</div>` : '<div class="pv-empty" style="aspect-ratio:4/5;display:grid;place-items:center;background:#FAFAFA">Aggiungi un\'immagine o un video</div>'}
+    <div class="ig-icons">♡ 💬 ➤ ${ms.length > 1 ? `<div class="ig-dots" style="flex:1;padding:6px 0 0">${ms.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>` : ''}</div>
+    <div class="pv-text" data-full="<b>${esc(a.name)}</b>${esc(full)}"><b>${esc(a.name)}</b>${short || '<span style="color:#aaa">Didascalia…</span>'}</div></div>`;
+}
+function pvThreads(ch) {
+  const a = account('threads');
+  const ms = ch.media.map(mediaById).filter((m) => m && m.kind !== 'pdf');
+  const mediaHtml = ms.length === 1 ? (ms[0].kind === 'video' ? `<video src="${ms[0].url}" controls muted playsinline style="width:100%"></video>` : `<img src="${ms[0].url}" alt="" style="width:100%">`)
+    : ms.length > 1 ? `<div class="hscroll">${ms.map((m) => (m.kind === 'video' ? `<video src="${m.url}" muted playsinline></video>` : `<img src="${m.url}" alt="">`)).join('')}</div>` : '';
+  return `<div class="pv th"><div class="pv-head">${avatarHtml(a)}<div><b>${esc(a.name)}</b><small>ora</small></div></div>
+    <div class="pv-text">${fmtText(ch.text) || '<span style="color:#aaa">Il testo apparirà qui…</span>'}</div>
+    ${mediaHtml ? `<div class="pv-media">${mediaHtml}</div>` : ''}
+    <div class="pv-foot" style="justify-content:flex-start;gap:22px;padding-left:49px">♡ 💬 🔁 ➤</div></div>`;
+}
+function bindCarousel(c) {
+  const track = $('.track', c); const n = track.children.length;
+  const go = (i) => {
+    c.dataset.i = i = Math.max(0, Math.min(n - 1, i));
+    track.style.transform = `translateX(-${i * 100}%)`;
+    const cnt = $('.cnt', c); if (cnt) cnt.textContent = `${i + 1}/${n}`;
+    $$('.ig-dots i', c.parentElement).forEach((d, k) => d.classList.toggle('on', k === i));
+  };
+  $('.nav.l', c)?.addEventListener('click', () => go(Number(c.dataset.i) - 1));
+  $('.nav.r', c)?.addEventListener('click', () => go(Number(c.dataset.i) + 1));
+}
+
+// ---------------- avvio ----------------
+$$('.nav-item[data-nav]').forEach((b) => b.onclick = () => { if (ED?.dirty && !confirm('Chiudere senza salvare?')) return; ED = null; location.hash = b.dataset.nav; });
+$('#logout').onclick = async () => { await fetch('/logout'); location.reload(); };
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { if ($('.modal')) { $('.modal-ov')?.remove(); $('.modal')?.remove(); } else if (ED) tryClose(); }
+});
+window.addEventListener('hashchange', route);
+setInterval(async () => { if (!ED && document.visibilityState === 'visible') { await loadAll(); if (['calendario', 'lista'].includes(S.view)) renderView(); } }, 60000);
+loadAll().then(route).catch((e) => toast(e.message, 'err'));
+})();

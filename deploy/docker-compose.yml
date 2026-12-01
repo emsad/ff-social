@@ -1,0 +1,43 @@
+name: ff-social
+
+services:
+  app:
+    image: node:24-alpine
+    working_dir: /app
+    # All'avvio scarica l'ultima versione del codice da GitHub (main) e la esegue.
+    # Per aggiornare l'app: push su main + riavvio del container.
+    command: ["sh", "-c", "rm -rf /app/* && wget -qO- https://codeload.github.com/emsad/ff-social/tar.gz/refs/heads/main | tar xz --strip-components=1 -C /app && exec node --no-warnings src/server.js"]
+    environment:
+      PORT: "8080"
+      DATA_DIR: /data
+      BASE_URL: https://social.fabiofregoni.com
+      APP_TZ: Europe/Rome
+      TZ: Europe/Rome
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      API_TOKEN: ${API_TOKEN}
+      SESSION_SECRET: ${SESSION_SECRET}
+      MAX_UPLOAD_MB: "600"
+    volumes:
+      - ff-social-data:/data
+    restart: always
+    networks: [core-network]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=core-network
+      - traefik.http.routers.ffsocial.rule=Host(`social.fabiofregoni.com`)
+      - traefik.http.routers.ffsocial.entrypoints=websecure
+      - traefik.http.routers.ffsocial.tls.certresolver=mytlschallenge
+      - traefik.http.services.ffsocial.loadbalancer.server.port=8080
+
+volumes:
+  ff-social-data:
+
+networks:
+  core-network:
+    external: true

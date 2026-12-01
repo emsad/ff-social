@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FF Social · Accedi</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body class="login-body">
+  <form class="login-card" id="f">
+    <div class="brand brand-lg"><span class="brand-mark">FF</span><span>Social</span></div>
+    <p class="muted">Programmazione post LinkedIn e Instagram</p>
+    <label class="field">
+      <span>Password</span>
+      <input type="password" id="pw" autocomplete="current-password" autofocus required>
+    </label>
+    <button class="btn btn-primary btn-block" type="submit">Entra</button>
+    <p class="err" id="err"></p>
+  </form>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = document.getElementById('err');
+  err.textContent = '';
+  const r = await fetch('/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: document.getElementById('pw').value }) });
+  if (r.ok) location.reload(); else err.textContent = 'Password errata';
+});
+</script>
+</body>
+</html>
