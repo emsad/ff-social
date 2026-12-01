@@ -10,6 +10,7 @@ import * as IG from './instagram.js';
 import * as TH from './threads.js';
 import { handleMcp } from './mcp.js';
 import * as E from './engage.js';
+import * as AI from './ai.js';
 import { send, readJson, HttpError, parseCookies, safeEqual, rid, nowIso } from './util.js';
 
 const PORT = Number(process.env.PORT || 8080);
@@ -109,8 +110,8 @@ function oauthResultPage(res, ok, msg) {
   send(res, 200, html, { 'Content-Type': 'text/html; charset=utf-8' });
 }
 
-const SECRET_KEYS = ['linkedin_client_secret', 'instagram_app_secret', 'threads_app_secret'];
-const SETTING_KEYS = ['linkedin_client_id', 'linkedin_client_secret', 'instagram_app_id', 'instagram_app_secret', 'threads_app_id', 'threads_app_secret', 'linkedin_version', 'instagram_version'];
+const SECRET_KEYS = ['linkedin_client_secret', 'instagram_app_secret', 'threads_app_secret', 'openrouter_api_key'];
+const SETTING_KEYS = ['linkedin_client_id', 'linkedin_client_secret', 'instagram_app_id', 'instagram_app_secret', 'threads_app_id', 'threads_app_secret', 'linkedin_version', 'instagram_version', 'openrouter_api_key', 'ai_model', 'ai_enabled', 'ai_autohide', 'ai_tone'];
 
 // ---------- router ----------
 async function route(req, res) {
@@ -268,6 +269,8 @@ async function route(req, res) {
     for (const x of data.posts) x.cover = x.cover ? S.mediaOut(DB.getMedia(x.cover)) : null;
     return send(res, 200, data);
   }
+  if (p === '/api/ai/test' && m === 'POST') return send(res, 200, await AI.testKey());
+  if (p === '/api/ai/defaults' && m === 'GET') return send(res, 200, { model: AI.DEFAULT_MODEL, tone: AI.DEFAULT_TONE });
   if (p === '/api/stats/refresh' && m === 'POST') return send(res, 200, await E.tick({ force: true }));
 
   // ---- commenti ----

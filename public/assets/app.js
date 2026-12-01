@@ -596,6 +596,19 @@ async function renderConnections() {
       <label class="field"><span>Versione API Instagram</span><input type="text" data-set="instagram_version" value="${esc(settings.instagram_version || '')}" placeholder="v23.0"></label></div>
       <button class="btn btn-sm" data-save="adv">Salva</button>
     </div>
+    <div class="card" style="grid-column:1/-1"><h2>🤖 Risposte ai commenti con AI</h2><p class="sub">A ogni sincronizzazione un modello leggero via OpenRouter legge i commenti nuovi di Instagram e Threads. Prepara le bozze di risposta, nasconde spam e insulti e ignora emoji e ringraziamenti brevi. Le risposte non partono mai da sole: le approvi tu dalla pagina Commenti.</p>
+      <div class="row2">
+        <label class="field"><span>Chiave API OpenRouter</span><input type="password" data-set="openrouter_api_key" value="${esc(settings.openrouter_api_key || '')}" placeholder="sk-or-…"></label>
+        <label class="field"><span>Modello</span><input type="text" data-set="ai_model" value="${esc(settings.ai_model || '')}" placeholder="openai/gpt-4o-mini"></label>
+      </div>
+      <div class="row2">
+        <label class="field"><span>Analisi automatica</span><select data-set="ai_enabled"><option value="1" ${settings.ai_enabled !== '0' ? 'selected' : ''}>Attiva</option><option value="0" ${settings.ai_enabled === '0' ? 'selected' : ''}>Disattiva</option></select></label>
+        <label class="field"><span>Spam e insulti</span><select data-set="ai_autohide"><option value="1" ${settings.ai_autohide !== '0' ? 'selected' : ''}>Nascondi in automatico</option><option value="0" ${settings.ai_autohide === '0' ? 'selected' : ''}>Segnala soltanto</option></select></label>
+      </div>
+      <label class="field"><span>Tono di voce (istruzioni per le bozze)</span><textarea data-set="ai_tone" style="min-height:150px" id="aiTone">${esc(settings.ai_tone || '')}</textarea></label>
+      <div style="display:flex;gap:8px"><button class="btn btn-sm btn-primary" data-save="ai">Salva</button><button class="btn btn-sm" id="aiTest">Prova con un commento di esempio</button></div>
+      <div id="aiOut" class="helper"></div>
+    </div>
     <div class="card"><h2>🔒 Password di accesso</h2><p class="sub">Cambia la password per entrare in FF Social. Gli altri dispositivi collegati verranno disconnessi.</p>
       <form id="pwForm">
         <label class="field"><span>Password attuale</span><input type="password" id="pwCur" autocomplete="current-password" required></label>
@@ -604,6 +617,13 @@ async function renderConnections() {
         <button class="btn btn-sm btn-primary" type="submit">Cambia password</button>
       </form>
     </div></div>`;
+  if (!settings.ai_tone) api('/api/ai/defaults').then((d) => { const t = $('#aiTone'); if (t && !t.value) t.value = d.tone; });
+  $('#aiTest').onclick = async (e) => {
+    e.currentTarget.disabled = true; $('#aiOut').textContent = 'Provo…';
+    try { const r = await api('/api/ai/test', { method: 'POST' }); $('#aiOut').innerHTML = `<b>Azione:</b> ${esc(r.action)} · <b>Nota:</b> ${esc(r.note || '')}<br><b>Bozza:</b> ${esc(r.reply || '—')}`; }
+    catch (err) { $('#aiOut').textContent = err.message; }
+    e.currentTarget.disabled = false;
+  };
   $('#pwForm').onsubmit = async (e) => {
     e.preventDefault();
     const cur = $('#pwCur').value, n1 = $('#pwNew').value, n2 = $('#pwNew2').value;

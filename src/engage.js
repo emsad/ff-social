@@ -3,6 +3,7 @@ import * as DB from './db.js';
 import * as IG from './instagram.js';
 import * as TH from './threads.js';
 import { nowIso, HttpError } from './util.js';
+import * as AI from './ai.js';
 
 const { db } = DB;
 const H = 3600000;
@@ -116,6 +117,7 @@ export async function tick({ force = false, postId = null } = {}) {
       }
     }
     if (summary.newComments) DB.log(null, null, 'info', `${summary.newComments} nuovi commenti`);
+    try { summary.ai = await AI.triage((id) => hide(id, true)); } catch (e) { summary.errors.push(`AI: ${e.message}`); }
   } finally {
     running = false;
   }
