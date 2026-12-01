@@ -102,6 +102,6 @@ export async function triage(hideFn, limit = 25) {
 export async function testKey() {
   const cfg = config();
   if (!cfg.key) throw new Error('Inserisci prima la chiave OpenRouter');
-  const r = await ask(cfg, 'Social: Instagram\nPost: "La regola del 60-30-10"\nCommento di @test: """Ma il 10% vale anche per i post social?"""');
+  const r = await ask(cfg, 'Social: Instagram\nPost: "La regola del 60-30-10"\nTesto del post: """Colori giusti, dosi sbagliate? La regola che uso su ogni sito è la 60-30-10: 60% colore dominante (sfondi e grandi aree), 30% secondario (blocchi, card e menu), 10% colore in evidenza solo dove vuoi il clic."""\nCommento di @test: """Ma il 10% vale anche per le grafiche dei post social?"""');
   return r;
 }
