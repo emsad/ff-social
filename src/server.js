@@ -74,7 +74,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=
 function serveStatic(res, file) {
   const p = path.join(PUBLIC_DIR, file);
   if (!p.startsWith(PUBLIC_DIR) || !fs.existsSync(p)) return send(res, 404, 'Non trovato');
-  res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream', 'Cache-Control': file.endsWith('.html') ? 'no-cache' : 'public, max-age=300' });
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
   fs.createReadStream(p).pipe(res);
 }
 
