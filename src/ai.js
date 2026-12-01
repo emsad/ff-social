@@ -30,23 +30,30 @@ export function config() {
 }
 
 async function ask(cfg, userMsg) {
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://social.fabiofregoni.com', 'X-Title': 'FF Social' },
-    body: JSON.stringify({
+  const reasoning = /gpt-5|o\d|reason|thinking|r1/i.test(cfg.model);
+  const call = async (jsonMode) => {
+    const body = {
       model: cfg.model,
-      temperature: 0.4,
-      max_tokens: 400,
-      response_format: { type: 'json_object' },
+      max_tokens: reasoning ? 4000 : 800,
       messages: [{ role: 'system', content: `${SYSTEM}\n\nTONO DI VOCE DI FABIO:\n${cfg.tone}` }, { role: 'user', content: userMsg }],
-    }),
-  });
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${j.error?.message || 'errore'}`);
-  const txt = j.choices?.[0]?.message?.content || '';
-  const m = txt.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error('Risposta AI non valida');
-  return JSON.parse(m[0]);
+    };
+    if (!reasoning) body.temperature = 0.4;
+    if (reasoning) body.reasoning = { effort: 'minimal', exclude: true };
+    if (jsonMode) body.response_format = { type: 'json_object' };
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://social.fabiofregoni.com', 'X-Title': 'FF Social' },
+      body: JSON.stringify(body),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${j.error?.message || 'errore'}`);
+    return j.choices?.[0]?.message?.content || '';
+  };
+  let txt = await call(true);
+  let m = txt.match(/\{[\s\S]*\}/);
+  if (!m) { txt = await call(false); m = txt.match(/\{[\s\S]*\}/); }
+  if (!m) throw new Error(`Risposta AI non valida (${txt ? `"${txt.slice(0, 120)}"` : 'vuota'}). Prova un altro modello, es. openai/gpt-4o-mini`);
+  try { return JSON.parse(m[0]); } catch { throw new Error(`JSON AI non leggibile: ${m[0].slice(0, 120)}`); }
 }
 
 /** Analizza i commenti nuovi non ancora valutati. hideFn(id) nasconde sul social. */
