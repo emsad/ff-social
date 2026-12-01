@@ -238,6 +238,9 @@ async function route(req, res) {
     if (m === 'POST') return send(res, 201, S.postOut(S.createPost(await readJson(req))));
   }
 
+  mm = p.match(/^\/api\/posts\/(\d+)\/linkedin-metrics$/);
+  if (mm && (m === 'PUT' || m === 'POST')) return send(res, 200, S.postOut(S.setLinkedinMetrics(Number(mm[1]), await readJson(req))));
+
   mm = p.match(/^\/api\/posts\/(\d+)(?:\/(publish|duplicate|metrics))?$/);
   if (mm) {
     const id = Number(mm[1]);
@@ -273,7 +276,13 @@ async function route(req, res) {
   }
   if (p === '/api/ai/test' && m === 'POST') return send(res, 200, await AI.testKey(S.mediaUrl));
   if (p === '/api/ai/defaults' && m === 'GET') return send(res, 200, { model: AI.DEFAULT_MODEL, tone: AI.DEFAULT_TONE });
-  if (p === '/api/stats/refresh' && m === 'POST') return send(res, 200, await E.tick({ force: true }));
+  if (p === '/api/stats/refresh' && m === 'POST') { const r = await E.tick({ force: true }); r.followers = await E.snapshotFollowers(); return send(res, 200, r); }
+  if (p === '/api/followers' && m === 'POST') {
+    const b = await readJson(req);
+    if (!['linkedin', 'instagram', 'threads'].includes(b.channel) || !(Number(b.count) >= 0)) throw new HttpError(400, 'Dati follower non validi');
+    E.saveFollowers(b.channel, Number(b.count), b.date || undefined, true);
+    return send(res, 200, { ok: true });
+  }
 
   // ---- commenti ----
   if (p === '/api/comments' && m === 'GET') {
@@ -343,5 +352,10 @@ async function engageTick() {
   try { const r = await E.tick(); if (r.errors?.length) console.warn('engage', r.errors.slice(0, 5)); } catch (e) { console.error('engage', e); }
 }
 setInterval(engageTick, 5 * 60000);
+
+// follower: una foto al giorno (aggiornata ogni 6 ore)
+const followersTick = () => E.snapshotFollowers().catch((e) => console.error('followers', e));
+setInterval(followersTick, 6 * 3600000);
+setTimeout(followersTick, 30000);
 setTimeout(engageTick, 20000);
 setTimeout(refreshTokens, 10000);

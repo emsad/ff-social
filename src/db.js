@@ -77,6 +77,14 @@ CREATE TABLE IF NOT EXISTS comments (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_comments_status ON comments(status, timestamp);
+CREATE TABLE IF NOT EXISTS followers (
+  date TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  manual INTEGER DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (date, channel)
+);
 CREATE TABLE IF NOT EXISTS logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   post_id INTEGER,
@@ -166,8 +174,9 @@ export function normalizeChannels(c = {}) {
   const li = c.linkedin || {};
   const ig = c.instagram || {};
   const th = c.threads || {};
+  const st = c.story || {};
   const norm = (x) => ({ enabled: !!x.enabled, text: x.text || '', media: Array.isArray(x.media) ? x.media : [] });
-  return { linkedin: norm(li), instagram: norm(ig), threads: norm(th) };
+  return { linkedin: norm(li), instagram: norm(ig), threads: norm(th), story: norm(st) };
 }
 
 export function getPost(id) {

@@ -24,7 +24,7 @@ export const STATUS_LABEL = {
 
 export function postOut(p) {
   if (!p) return null;
-  const mediaIds = new Set([...p.channels.linkedin.media, ...p.channels.instagram.media, ...p.channels.threads.media]);
+  const mediaIds = new Set([...p.channels.linkedin.media, ...p.channels.instagram.media, ...p.channels.threads.media, ...p.channels.story.media]);
   const media = {};
   for (const id of mediaIds) { const m = DB.getMedia(id); if (m) media[id] = mediaOut(m); }
   return { ...p, scheduled_local: utcToLocal(p.scheduled_at), status_label: STATUS_LABEL[p.status] || p.status, media };
@@ -33,8 +33,16 @@ export function postOut(p) {
 /** Controlli prima di programmare. Ritorna lista di problemi (vuota = ok). */
 export function validate(p) {
   const issues = [];
-  const { linkedin: li, instagram: ig, threads: th } = p.channels;
-  if (!li.enabled && !ig.enabled && !th.enabled) issues.push('Nessun canale selezionato.');
+  const { linkedin: li, instagram: ig, threads: th, story: st } = p.channels;
+  if (!li.enabled && !ig.enabled && !th.enabled && !st.enabled) issues.push('Nessun canale selezionato.');
+  if (st.enabled) {
+    const media = st.media.map(DB.getMedia);
+    if (!st.media.length) issues.push('Storia: serve almeno un\'immagine o un video.');
+    if (media.some((m) => !m)) issues.push('Storia: un media non esiste più.');
+    if (media.some((m) => m && m.kind === 'pdf')) issues.push('Storia: niente PDF.');
+    if (media.some((m) => m && m.kind === 'image' && m.mime !== 'image/jpeg')) issues.push('Storia: le immagini devono essere JPEG.');
+    if (st.media.length > 10) issues.push('Storia: massimo 10 elementi per volta.');
+  }
   if (!p.scheduled_at) issues.push('Manca data e ora.');
   if (li.enabled) {
     const media = li.media.map(DB.getMedia);
@@ -123,8 +131,8 @@ export async function publishPost(id) {
     if (!p) throw new HttpError(404, 'Post non trovato');
     DB.updatePost(id, { status: 'publishing' });
     const results = { ...p.results };
-    const channels = ['linkedin', 'instagram', 'threads'].filter((c) => p.channels[c].enabled);
-    const PUB = { linkedin: (x) => LI.publish(x), instagram: (x) => IG.publish(x, mediaUrl), threads: (x) => TH.publish(x, mediaUrl) };
+    const channels = ['linkedin', 'instagram', 'threads', 'story'].filter((c) => p.channels[c].enabled);
+    const PUB = { linkedin: (x) => LI.publish(x), instagram: (x) => IG.publish(x, mediaUrl), threads: (x) => TH.publish(x, mediaUrl), story: (x) => IG.publishStory(x, mediaUrl) };
     for (const c of channels) {
       if (results[c]?.status === 'published') continue;
       try {
@@ -202,10 +210,19 @@ export async function saveFromBase64(b64, name) {
 export function removeMedia(id) {
   const m = DB.getMedia(id);
   if (!m) throw new HttpError(404, 'Media non trovato');
-  const used = DB.listPosts({}).filter((p) => p.status !== 'published' && ['linkedin', 'instagram', 'threads'].some((c) => p.channels[c].media.includes(id)));
+  const used = DB.listPosts({}).filter((p) => p.status !== 'published' && ['linkedin', 'instagram', 'threads', 'story'].some((c) => p.channels[c].media.includes(id)));
   if (used.length) throw new HttpError(409, `Media usato in ${used.length} post non ancora pubblicati (#${used.map((p) => p.id).join(', #')}).`);
   fs.rmSync(DB.mediaPath(m), { force: true });
   DB.deleteMediaRow(id);
+}
+
+export function setLinkedinMetrics(id, m) {
+  const p = DB.getPost(id);
+  if (!p) throw new HttpError(404, 'Post non trovato');
+  const num = (v) => (v === '' || v == null ? null : Math.max(0, Math.round(Number(v)) || 0));
+  const data = { impressions: num(m.impressions), reactions: num(m.reactions), comments: num(m.comments), reposts: num(m.reposts), manual: true, updated_at: nowIso() };
+  DB.db.prepare('INSERT INTO metrics_history(post_id, channel, data, created_at) VALUES(?,?,?,?)').run(id, 'linkedin', JSON.stringify(data), nowIso());
+  return DB.updatePost(id, { metrics: { ...p.metrics, linkedin: data } });
 }
 
 export function connectionStatus() {

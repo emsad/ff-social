@@ -3,14 +3,15 @@
 'use strict';
 
 const TZ = 'Europe/Rome';
-const CH = ['linkedin', 'instagram', 'threads'];
-const CH_NAME = { linkedin: 'LinkedIn', instagram: 'Instagram', threads: 'Threads' };
-const CH_LIMIT = { linkedin: 3000, instagram: 2200, threads: 500 };
+const CH = ['linkedin', 'instagram', 'threads', 'story'];
+const CH_NAME = { linkedin: 'LinkedIn', instagram: 'Instagram', threads: 'Threads', story: 'Storia IG' };
+const CH_LIMIT = { linkedin: 3000, instagram: 2200, threads: 500, story: 0 };
 const ST_LABEL = { draft: 'Bozza', scheduled: 'Programmato', publishing: 'In pubblicazione', published: 'Pubblicato', partial: 'Pubblicato in parte', failed: 'Errore' };
 const ICON = {
   linkedin: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9.75h4V21H3zM9.5 9.75h3.8v1.6h.06c.53-1 1.83-2.05 3.77-2.05 4.03 0 4.77 2.65 4.77 6.1V21h-4v-4.95c0-1.18-.02-2.7-1.65-2.7-1.65 0-1.9 1.29-1.9 2.62V21h-4z"/></svg>',
   instagram: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>',
   threads: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M16.5 11.2c-.3-2.6-2-4-4.5-4-2.3 0-3.9 1.3-4.2 3.2M12 21c-5 0-8-3.2-8-9s3-9 8-9c4.3 0 7 2.3 7.8 6"/><path d="M8.6 15.2c0 1.6 1.4 2.6 3.2 2.6 2.4 0 4.3-1.6 4.3-5.2 0-.6 0-1-.1-1.4-1-.3-2.1-.4-3.1-.4-2.6 0-4.3 1.2-4.3 2.8"/></svg>',
+  story: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="4 2.2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8" stroke-dasharray="none"/></svg>',
   pdf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>',
@@ -84,7 +85,7 @@ function postTitle(p) {
   return 'Post senza titolo';
 }
 function coverMedia(p) {
-  const order = ['instagram', 'threads', 'linkedin'];
+  const order = ['instagram', 'threads', 'linkedin', 'story'];
   for (const c of order) { if (!p.channels[c]?.enabled) continue; const id = p.channels[c].media[0]; if (id && p.media[id]) return { m: p.media[id], count: p.channels[c].media.length }; }
   for (const c of order) { const id = p.channels[c]?.media[0]; if (id && p.media?.[id]) return { m: p.media[id], count: p.channels[c].media.length }; }
   return null;
@@ -356,8 +357,8 @@ async function uploadFiles(files, dz, after) {
 // ---------------- statistiche ----------------
 const MET_LABEL = { views: 'Visualizzazioni', reach: 'Copertura', likes: 'Like', comments: 'Commenti', replies: 'Risposte', shares: 'Condivisioni', saved: 'Salvataggi', reposts: 'Repost', quotes: 'Citazioni', total_interactions: 'Interazioni' };
 const CH_COLOR = { instagram: '#E1306C', threads: '#16161A', linkedin: '#0A66C2' };
-function interactions(m) { if (!m || m.error) return 0; return (m.likes || 0) + (m.comments || 0) + (m.replies || 0) + (m.shares || 0) + (m.saved || 0) + (m.reposts || 0) + (m.quotes || 0); }
-function viewsOf(m) { return m && !m.error ? (m.views || m.reach || 0) : 0; }
+function interactions(m) { if (!m || m.error) return 0; return (m.likes || 0) + (m.reactions || 0) + (m.comments || 0) + (m.replies || 0) + (m.shares || 0) + (m.saved || 0) + (m.reposts || 0) + (m.quotes || 0); }
+function viewsOf(m) { return m && !m.error ? (m.views || m.impressions || m.reach || 0) : 0; }
 const nf = (n) => new Intl.NumberFormat('it-IT').format(Math.round(n || 0));
 const pct = (n) => `${(n * 100).toFixed(1).replace('.', ',')}%`;
 let charts = [];
@@ -366,7 +367,7 @@ S.statsDays = S.statsDays || 30; S.statsCh = S.statsCh || 'all'; S.statsSort = S
 
 async function renderStats() {
   $('#topbar').innerHTML = `<h1>Statistiche</h1><div class="spacer"></div>
-    <div class="seg">${[['all', 'Tutti'], ['instagram', 'Instagram'], ['threads', 'Threads']].map(([k, l]) => `<button data-sc="${k}" class="${S.statsCh === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg">${[['all', 'Tutti'], ['linkedin', 'LinkedIn'], ['instagram', 'Instagram'], ['threads', 'Threads']].map(([k, l]) => `<button data-sc="${k}" class="${S.statsCh === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="seg">${[[7, '7 giorni'], [30, '30 giorni'], [90, '90 giorni']].map(([k, l]) => `<button data-sd="${k}" class="${S.statsDays === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <button class="btn" id="statsRefresh">↻ Aggiorna ora</button>`;
   $$('[data-sc]').forEach((b) => b.onclick = () => { S.statsCh = b.dataset.sc; renderStats(); });
@@ -375,19 +376,19 @@ async function renderStats() {
   killCharts();
   $('#content').innerHTML = '<div class="empty">Carico le statistiche…</div>';
   const d = await api(`/api/stats?days=${S.statsDays}`);
-  const chs = S.statsCh === 'all' ? ['instagram', 'threads'] : [S.statsCh];
+  const chs = S.statsCh === 'all' ? ['linkedin', 'instagram', 'threads'] : [S.statsCh];
   const rows = d.posts.map((p) => {
     const r = { p, views: 0, inter: 0, likes: 0, comments: 0, shares: 0, saved: 0, byCh: {} };
     for (const c of chs) {
       const m = p.channels[c]?.metrics; if (!m) continue;
       r.byCh[c] = interactions(m);
-      r.views += viewsOf(m); r.inter += interactions(m); r.likes += m.likes || 0;
+      r.views += viewsOf(m); r.inter += interactions(m); r.likes += (m.likes || 0) + (m.reactions || 0);
       r.comments += (m.comments || 0) + (m.replies || 0); r.shares += (m.shares || 0) + (m.reposts || 0) + (m.quotes || 0); r.saved += m.saved || 0;
     }
     r.er = r.views ? r.inter / r.views : 0;
     return r;
   });
-  if (!rows.length) {
+  if (!rows.length && !d.followers.length) {
     $('#content').innerHTML = `<div class="empty"><b>Ancora nessun dato</b>Le statistiche compaiono dopo la prima pubblicazione. Si aggiornano da sole: ogni ora per le prime 8 ore, ogni 3 ore fino a 24, ogni 6 ore fino a 3 giorni, poi una volta al giorno.</div>`;
     return;
   }
@@ -408,7 +409,7 @@ async function renderStats() {
   const bestHour = Object.entries(hr).map(([h, x]) => ({ h, avg: x.s / x.n })).sort((a, b) => b.avg - a.avg)[0];
 
   $('#content').innerHTML = `
-    <div class="note">ℹ️ Dati di <b>Instagram</b> e <b>Threads</b>. LinkedIn non fornisce le statistiche dei profili personali tramite API: quelle le trovi su LinkedIn.</div>
+    ${liTodoHtml(d)}
     <div class="kpis">
       <div class="kpi"><span>👁 Visualizzazioni</span><b>${nf(T.views)}</b><small>${rows.length} post</small></div>
       <div class="kpi"><span>❤️ Interazioni</span><b>${nf(T.inter)}</b><small>like, commenti, condivisioni, salvataggi</small></div>
@@ -416,12 +417,13 @@ async function renderStats() {
       <div class="kpi"><span>💾 Salvataggi + condivisioni</span><b>${nf(T.value)}</b><small>il segnale di valore più forte</small></div>
       <div class="kpi"><span>💬 Commenti</span><b>${nf(T.comments)}</b><small>commenti e risposte</small></div>
     </div>
-    <div class="insights">
+    ${rows.length ? `<div class="insights">
       <div class="insight"><span>Post migliore</span><b>${esc(postTitleStats(top[0].p))}</b><small>${nf(top[0].inter)} interazioni · ${nf(top[0].views)} visualizzazioni</small></div>
       <div class="insight"><span>Serie che funziona meglio</span><b>${esc(seriesArr[0].k)}</b><small>media ${nf(seriesArr[0].avg)} interazioni a post (${seriesArr[0].n} post)</small></div>
       <div class="insight"><span>Momento migliore</span><b>${bestDay.avg >= 0 ? DAYS[bestDay.i] : '–'}${bestHour ? ` · ore ${bestHour.h}` : ''}</b><small>${rows.length < 8 ? 'servono più post per un dato affidabile' : 'in base alla media interazioni'}</small></div>
-    </div>
+    </div>` : ''}
     <div class="charts">
+      <div class="chart-card wide"><h3>Crescita follower</h3><p>Nuovi follower dall'inizio del periodo · i triangoli segnano i post pubblicati${followersFormHtml()}</p><div class="chart-box"><canvas id="chFol"></canvas></div><div class="fol-kpis">${folKpis(d)}</div></div>
       <div class="chart-card wide"><h3>Andamento nel tempo</h3><p>Visualizzazioni e interazioni cumulate di tutti i post del periodo</p><div class="chart-box"><canvas id="chTime"></canvas></div></div>
       <div class="chart-card"><h3>Classifica post</h3><p>Interazioni per post, divise per canale</p><div class="chart-box tall"><canvas id="chTop"></canvas></div></div>
       <div class="chart-card"><h3>Serie a confronto</h3><p>Media interazioni per post e tasso di interazione</p><div class="chart-box tall"><canvas id="chSeries"></canvas></div></div>
@@ -438,12 +440,13 @@ async function renderStats() {
       <td><b>${esc(postTitleStats(r.p))}</b><br><span class="muted" style="font-size:12px">${esc(r.p.series || '')}</span></td>
       <td>${r.p.published_at ? fmt(isoToLocal(r.p.published_at).date, { day: 'numeric', month: 'short' }) : ''}</td>
       <td class="num">${nf(r.views)}</td><td class="num">${nf(r.likes)}</td><td class="num">${nf(r.comments)}</td><td class="num">${nf(r.shares)}</td><td class="num">${nf(r.saved)}</td><td class="num"><b>${nf(r.inter)}</b></td><td class="num">${r.views ? pct(r.er) : '–'}</td>
-      <td>${CH.filter((c) => r.p.channels[c]?.url).map((c) => `<a href="${esc(r.p.channels[c].url)}" target="_blank" title="${CH_NAME[c]}" class="ch ch-${c}" onclick="event.stopPropagation()">${ICON[c]}</a>`).join(' ')}</td></tr>`).join('');
+      <td>${['linkedin', 'instagram', 'threads'].filter((c) => r.p.channels[c]?.url).map((c) => `<a href="${esc(r.p.channels[c].url)}" target="_blank" title="${CH_NAME[c]}" class="ch ch-${c}" onclick="event.stopPropagation()">${ICON[c]}</a>`).join(' ')}</td></tr>`).join('');
     $$('#statsBody tr').forEach((tr) => tr.onclick = () => { location.hash = `post/${tr.dataset.pid}`; });
   };
   $$('th[data-sort]').forEach((th) => th.onclick = () => { S.statsSort = th.dataset.sort; drawTable(); });
   drawTable();
 
+  bindLiTodo(); bindFollowersForm();
   if (!window.Chart) return;
   Chart.defaults.font.family = 'Inter, sans-serif'; Chart.defaults.color = '#74747D'; Chart.defaults.borderColor = '#EFEDE8';
   // andamento: per ogni giorno, somma dell'ultimo valore noto di ogni post/canale
@@ -458,6 +461,25 @@ async function renderStats() {
     let v = 0, it = 0; for (const m of Object.values(last)) { v += viewsOf(m); it += interactions(m); }
     viewsSeries.push(v); interSeries.push(it);
   }
+  // follower
+  const folCh = ['linkedin', 'instagram', 'threads'].filter((c) => d.followers.some((f) => f.channel === c));
+  const folSets = folCh.map((c) => {
+    const map = Object.fromEntries(d.followers.filter((f) => f.channel === c).map((f) => [f.date, f.count]));
+    let last = null;
+    const abs = days.map((x) => (map[x] != null ? (last = map[x]) : last));
+    const base = abs.find((v) => v != null);
+    return { label: CH_NAME[c], abs, data: abs.map((v) => (v == null ? null : v - base)), borderColor: CH_COLOR[c], backgroundColor: CH_COLOR[c], tension: .3, pointRadius: 0, spanGaps: true };
+  });
+  const pubByDay = {};
+  for (const r of rows) { const dd = isoToLocal(r.p.published_at || r.p.scheduled_at).date; (pubByDay[dd] ||= []).push(postTitleStats(r.p)); }
+  const folTop = Math.max(1, ...folSets.flatMap((s) => s.data.filter((v) => v != null)));
+  folSets.push({ type: 'scatter', label: 'Post pubblicati', data: days.map((x, i) => (pubByDay[x] ? { x: i, y: folTop } : null)).filter(Boolean), pointStyle: 'triangle', pointRadius: 7, backgroundColor: '#16161A', borderColor: '#16161A', showLine: false, parsing: false, xAxisID: 'x' });
+  charts.push(new Chart($('#chFol'), {
+    type: 'line',
+    data: { labels: days.map((x) => fmt(x, { day: 'numeric', month: 'short' })), datasets: folSets },
+    options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c) => (c.dataset.type === 'scatter' ? `📌 ${(pubByDay[days[c.raw.x]] || []).join(' · ')}` : `${c.dataset.label}: ${c.raw >= 0 ? '+' : ''}${nf(c.raw)} (totale ${nf(c.dataset.abs[c.dataIndex])})`) } } },
+      scales: { y: { beginAtZero: true, title: { display: true, text: 'Nuovi follower' } }, x: { grid: { display: false } } } },
+  }));
   charts.push(new Chart($('#chTime'), {
     type: 'line',
     data: { labels: days.map((x) => fmt(x, { day: 'numeric', month: 'short' })), datasets: [
@@ -488,6 +510,42 @@ async function renderStats() {
   }));
 }
 function postTitleStats(p) { return p.title || `Post #${p.id}`; }
+function folKpis(d) {
+  return ['linkedin', 'instagram', 'threads'].map((c) => {
+    const rows = d.followers.filter((f) => f.channel === c);
+    if (!rows.length) return '';
+    const first = rows[0].count, last = rows[rows.length - 1].count, diff = last - first;
+    return `<div class="fk"><span class="ch ch-${c}">${ICON[c]}</span><b>${nf(last)}</b><small class="${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${diff > 0 ? '+' : ''}${nf(diff)} nel periodo</small></div>`;
+  }).join('');
+}
+function followersFormHtml() {
+  return ` · <a href="#" id="folLiOpen">aggiorna follower LinkedIn</a><span id="folLiForm" class="hidden" style="display:inline-flex;gap:6px;margin-left:8px"><input type="number" id="folLiN" placeholder="n. follower" style="width:120px;padding:4px 8px"><button class="btn btn-sm" id="folLiSave">Salva</button></span>`;
+}
+function bindFollowersForm() {
+  $('#folLiOpen')?.addEventListener('click', (e) => { e.preventDefault(); $('#folLiForm').classList.remove('hidden'); $('#folLiN').focus(); });
+  $('#folLiSave')?.addEventListener('click', async () => {
+    const n = Number($('#folLiN').value); if (!(n >= 0)) return toast('Inserisci un numero', 'err');
+    try { await api('/api/followers', { method: 'POST', body: JSON.stringify({ channel: 'linkedin', count: n }) }); toast('Follower LinkedIn salvati', 'ok'); renderStats(); } catch (err) { toast(err.message, 'err'); }
+  });
+}
+function liTodoHtml(d) {
+  const list = d.posts.filter((p) => p.channels.linkedin?.status === 'published');
+  if (!list.length) return '';
+  const todo = list.filter((p) => !p.channels.linkedin.metrics?.manual);
+  return `<details class="li-todo" ${todo.length ? 'open' : ''}><summary><span class="ch ch-linkedin">${ICON.linkedin}</span> Statistiche LinkedIn ${todo.length ? `<b>· ${todo.length} da inserire</b>` : '· tutte inserite ✅'}</summary>
+    <p class="helper">LinkedIn non le fornisce via API: apri il post, "Visualizza statistiche", e copia i numeri qui (30 secondi). Aggiornale dopo 1, 3 e 7 giorni.</p>
+    ${list.map((p) => { const m = p.channels.linkedin.metrics || {}; return `<div class="li-row" data-lipid="${p.id}"><span class="t">${esc(postTitleStats(p))}</span>
+      ${[['impressions', 'Impressioni'], ['reactions', 'Reazioni'], ['comments', 'Commenti'], ['reposts', 'Diffusioni']].map(([k, l]) => `<label><span>${l}</span><input type="number" min="0" data-lim="${k}" value="${m[k] ?? ''}"></label>`).join('')}
+      <button class="btn btn-sm btn-primary" data-lirow>Salva</button>${p.channels.linkedin.url ? `<a href="${esc(p.channels.linkedin.url)}" target="_blank" class="btn btn-sm btn-ghost">Apri ↗</a>` : ''}</div>`; }).join('')}
+  </details>`;
+}
+function bindLiTodo() {
+  $$('[data-lirow]').forEach((b) => b.onclick = async () => {
+    const row = b.closest('[data-lipid]'); const body = {};
+    $$('[data-lim]', row).forEach((i) => { body[i.dataset.lim] = i.value; });
+    try { await api(`/api/posts/${row.dataset.lipid}/linkedin-metrics`, { method: 'PUT', body: JSON.stringify(body) }); toast('Salvato', 'ok'); renderStats(); } catch (err) { toast(err.message, 'err'); }
+  });
+}
 
 // ---------------- commenti ----------------
 S.cmFilter = S.cmFilter || 'todo';
@@ -653,7 +711,7 @@ function blankDraft(day) {
   return {
     id: null, title: '', series: '', notes: '', status: 'scheduled',
     date: day || todayYmd(), time: '09:00',
-    channels: { linkedin: { enabled: true, text: '', media: [] }, instagram: { enabled: false, text: '', media: [] }, threads: { enabled: false, text: '', media: [] } },
+    channels: { linkedin: { enabled: true, text: '', media: [] }, instagram: { enabled: false, text: '', media: [] }, threads: { enabled: false, text: '', media: [] }, story: { enabled: false, text: '', media: [] } },
     results: {}, metrics: {}, media: {},
   };
 }
@@ -698,6 +756,12 @@ function clientIssues(d) {
       if (ms.some((m) => m.kind === 'image' && m.mime !== 'image/jpeg')) out.push('Instagram: le immagini devono essere JPEG.');
       if (ms.length > 10) out.push('Instagram: massimo 10 elementi.');
     }
+    if (c === 'story') {
+      if (!ms.length) out.push('Storia: aggiungi almeno un\'immagine o un video.');
+      if (k.includes('pdf')) out.push('Storia: niente PDF.');
+      if (ms.some((m) => m.kind === 'image' && m.mime !== 'image/jpeg')) out.push('Storia: le immagini devono essere JPEG.');
+      if (ms.length > 10) out.push('Storia: massimo 10 elementi.');
+    }
     if (c === 'threads') {
       if (!ch.text.trim() && !ms.length) out.push('Threads: scrivi il testo.');
       if (k.includes('pdf')) out.push('Threads: niente PDF.');
@@ -711,6 +775,7 @@ const CH_HELP = {
   linkedin: 'Carosello = 1 PDF da solo. Oppure 1-20 immagini, oppure 1 video.',
   instagram: '1 immagine = post · 2-10 immagini/video = carosello · 1 video = Reel. Formato consigliato 4:5.',
   threads: 'Max 500 caratteri. Solo testo, 1 immagine/video, oppure carosello fino a 20.',
+  story: 'Ogni immagine o video diventa una storia (formato 9:16, max 10). Il testo non è supportato dalle API: va scritto dentro la grafica.',
 };
 
 function renderEditor() {
@@ -784,12 +849,12 @@ function renderEditor() {
 function channelPanel(c, locked) {
   const ch = ED.draft.channels[c];
   const lim = CH_LIMIT[c];
-  const others = CH.filter((x) => x !== c && ED.draft.channels[x].text.trim());
+  const others = CH.filter((x) => x !== c && x !== 'story' && ED.draft.channels[x].text.trim());
   return `<div class="ch-panel">
-    <label class="field"><span>Testo ${c === 'instagram' ? '(didascalia)' : 'del post'}</span>
+    ${c === 'story' ? '' : `<label class="field"><span>Testo ${c === 'instagram' ? '(didascalia)' : 'del post'}</span>
       <textarea id="edText" placeholder="Scrivi il testo per ${CH_NAME[c]}…" ${locked ? 'disabled' : ''}>${esc(ch.text)}</textarea></label>
-    <div class="counter ${ch.text.length > lim ? 'over' : ''}" id="edCount">${ch.text.length} / ${lim}</div>
-    ${!locked && others.length ? `<div class="mini-actions" style="margin:-4px 0 12px">${others.map((o) => `<button class="btn btn-sm btn-ghost" data-copytext="${o}">↳ Usa testo di ${CH_NAME[o]}</button>`).join('')}</div>` : ''}
+    <div class="counter ${ch.text.length > lim ? 'over' : ''}" id="edCount">${ch.text.length} / ${lim}</div>`}
+    ${!locked && c !== 'story' && others.length ? `<div class="mini-actions" style="margin:-4px 0 12px">${others.map((o) => `<button class="btn btn-sm btn-ghost" data-copytext="${o}">↳ Usa testo di ${CH_NAME[o]}</button>`).join('')}</div>` : ''}
     <div class="field"><span>Media ${ch.media.length ? `(${ch.media.length})` : ''} · trascina per riordinare</span>
       <div class="strip" id="edStrip">${ch.media.map((id, i) => { const m = mediaById(id); return `<div class="mi" draggable="${!locked}" data-i="${i}" style="${m?.kind === 'image' ? `background-image:url('${m.url}')` : ''}">
         ${!m ? '<span style="font-size:11px;color:#c00">mancante</span>' : m.kind === 'video' ? `<video src="${m.url}#t=0.5" muted preload="metadata"></video>` : m.kind === 'pdf' ? `<div class="pdf-ph" style="transform:scale(.8)">${ICON.pdf}PDF</div>` : ''}
@@ -798,7 +863,7 @@ function channelPanel(c, locked) {
       </div>
       <p class="helper">${CH_HELP[c]}</p>
       ${!locked && c !== 'linkedin' && ED.draft.channels.linkedin.media.length && !ch.media.length ? `<button class="btn btn-sm btn-ghost" data-copymedia="linkedin">↳ Usa le immagini di LinkedIn</button>` : ''}
-      ${!locked && c === 'threads' && ED.draft.channels.instagram.media.length && !ch.media.length ? `<button class="btn btn-sm btn-ghost" data-copymedia="instagram">↳ Usa i media di Instagram</button>` : ''}
+      ${!locked && ['threads', 'story'].includes(c) && ED.draft.channels.instagram.media.length && !ch.media.length ? `<button class="btn btn-sm btn-ghost" data-copymedia="instagram">↳ Usa i media di Instagram</button>` : ''}
     </div></div>`;
 }
 
@@ -807,11 +872,15 @@ function resultsHtml(d) {
     const r = d.results[c];
     const met = d.metrics?.[c];
     const metHtml = met && !met.error && !met.note ? `<div class="metrics">${Object.entries(met).filter(([k]) => k !== 'updated_at').map(([k, v]) => `<div class="metric"><b>${v ?? '–'}</b><span>${esc({ views: 'Visualizz.', reach: 'Copertura', likes: 'Like', comments: 'Commenti', shares: 'Condivis.', saved: 'Salvati', total_interactions: 'Interazioni', replies: 'Risposte', reposts: 'Repost', quotes: 'Citazioni' }[k] || k)}</span></div>`).join('')}</div>` : met?.note ? `<p class="helper">${esc(met.note)}</p>` : met?.error ? `<p class="helper">Metriche: ${esc(met.error)}</p>` : '';
+    const liForm = c === 'linkedin' && r.status === 'published' ? `<div class="li-form" data-liform>
+      ${[['impressions', 'Impressioni'], ['reactions', 'Reazioni'], ['comments', 'Commenti'], ['reposts', 'Diffusioni']].map(([k, l]) => `<label><span>${l}</span><input type="number" min="0" data-lim="${k}" value="${met?.[k] ?? ''}"></label>`).join('')}
+      <button class="btn btn-sm btn-primary" data-lisave>Salva numeri</button></div>
+      <p class="helper">LinkedIn non dà le statistiche via API: copia i numeri da "Visualizza statistiche" sotto il post.${met?.updated_at ? ` Ultimo aggiornamento: ${new Date(met.updated_at).toLocaleString('it-IT', { timeZone: TZ, dateStyle: 'short', timeStyle: 'short' })}` : ''}</p>` : '';
     return `<div><div class="result"><span class="ch ch-${c} ch-lg">${ICON[c]}</span>
       ${r.status === 'published' ? `<span>Pubblicato ${r.at ? `il ${new Date(r.at).toLocaleString('it-IT', { timeZone: TZ, dateStyle: 'medium', timeStyle: 'short' })}` : ''}</span>${r.url ? `<a href="${esc(r.url)}" target="_blank" style="margin-left:auto">Apri il post ↗</a>` : ''}` : `<span class="err">❌ ${esc(r.error || 'Errore')}</span>`}
-    </div>${metHtml}</div>`;
+    </div>${c === 'linkedin' ? liForm : metHtml}</div>`;
   }).join('');
-  const anyPub = CH.some((c) => d.results[c]?.status === 'published');
+  const anyPub = ['instagram', 'threads'].some((c) => d.results[c]?.status === 'published');
   return `<div class="section"><p class="section-title">📊 Esito e statistiche ${anyPub ? '<button class="btn btn-sm" id="edMetrics" style="margin-left:auto">Aggiorna statistiche</button>' : ''}</p><div class="results">${rows}</div></div>`;
 }
 
@@ -833,13 +902,13 @@ function bindEditor(dr, locked) {
       t.onchange = () => { d.channels[t.dataset.en].enabled = t.checked; if (t.checked) ED.tab = t.dataset.en; mark(); renderEditorKeep(); };
     });
     const ta = $('#edText', dr);
-    ta.oninput = () => {
+    if (ta) ta.oninput = () => {
       d.channels[ED.tab].text = ta.value; mark();
       const cnt = $('#edCount', dr); const lim = CH_LIMIT[ED.tab];
       cnt.textContent = `${ta.value.length} / ${lim}`; cnt.classList.toggle('over', ta.value.length > lim);
       renderPreview();
     };
-    ta.onblur = () => renderIssuesOnly();
+    if (ta) ta.onblur = () => renderIssuesOnly();
     $$('[data-copytext]', dr).forEach((b) => b.onclick = () => { d.channels[ED.tab].text = d.channels[b.dataset.copytext].text; mark(); renderEditorKeep(); });
     $$('[data-copymedia]', dr).forEach((b) => b.onclick = () => {
       d.channels[ED.tab].media = d.channels[b.dataset.copymedia].media.filter((id) => { const m = mediaById(id); return m && m.kind !== 'pdf'; });
@@ -881,6 +950,11 @@ function bindEditor(dr, locked) {
       toast(p.status === 'published' ? 'Pubblicato! 🎉' : p.status === 'partial' ? 'Pubblicato solo in parte: controlla gli errori' : 'Pubblicazione fallita: vedi errori', p.status === 'published' ? 'ok' : 'err');
       ED.dirty = false; openEditor(d.id); renderView();
     } catch (err) { toast(err.message, 'err'); btn.disabled = false; }
+  });
+  $('[data-lisave]', dr)?.addEventListener('click', async (e) => {
+    const box = e.currentTarget.closest('[data-liform]'); const body = {};
+    $$('[data-lim]', box).forEach((i) => { body[i.dataset.lim] = i.value; });
+    try { await api(`/api/posts/${d.id}/linkedin-metrics`, { method: 'PUT', body: JSON.stringify(body) }); toast('Statistiche LinkedIn salvate', 'ok'); openEditor(d.id); } catch (err) { toast(err.message, 'err'); }
   });
   $('#edMetrics', dr)?.addEventListener('click', async (e) => {
     e.currentTarget.disabled = true;
@@ -975,7 +1049,7 @@ function renderPreview() {
   const on = CH.filter((c) => d.channels[c].enabled);
   if (!on.length) { box.innerHTML = '<div class="pv-empty">Attiva almeno un canale per vedere l\'anteprima</div>'; return; }
   const when = d.date ? `${fmt(d.date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${d.time}` : '';
-  box.innerHTML = on.map((c) => `<div class="prev-label">${CH_NAME[c]} · ${when}</div>${({ linkedin: pvLinkedin, instagram: pvInstagram, threads: pvThreads })[c](d.channels[c])}`).join('');
+  box.innerHTML = on.map((c) => `<div class="prev-label">${CH_NAME[c]} · ${when}</div>${({ linkedin: pvLinkedin, instagram: pvInstagram, threads: pvThreads, story: pvStory })[c](d.channels[c])}`).join('');
   $$('.carousel', box).forEach(bindCarousel);
   $$('[data-more]', box).forEach((b) => b.onclick = () => { b.parentElement.innerHTML = b.parentElement.dataset.full; });
 }
@@ -1023,6 +1097,16 @@ function pvThreads(ch) {
     ${mediaHtml ? `<div class="pv-media">${mediaHtml}</div>` : ''}
     <div class="pv-foot" style="justify-content:flex-start;gap:22px;padding-left:49px">♡ 💬 🔁 ➤</div></div>`;
 }
+function pvStory(ch) {
+  const a = account('instagram');
+  const ms = ch.media.map(mediaById).filter((m) => m && m.kind !== 'pdf');
+  if (!ms.length) return '<div class="pv ig"><div class="pv-empty" style="aspect-ratio:9/16;display:grid;place-items:center;background:#111;color:#aaa">Aggiungi immagini o video 9:16</div></div>';
+  return `<div class="pv ig" style="max-width:280px"><div class="carousel story" data-i="0" style="aspect-ratio:9/16">
+    <div class="story-bars">${ms.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
+    <div class="story-user"><span style="${a.pic ? `background-image:url('${esc(a.pic)}')` : ''}"></span>${esc(a.name)}</div>
+    <div class="track">${ms.map(slideHtml).join('')}</div>
+    ${ms.length > 1 ? '<button class="nav l">‹</button><button class="nav r">›</button>' : ''}</div></div>`;
+}
 function bindCarousel(c) {
   const track = $('.track', c); const n = track.children.length;
   const go = (i) => {
@@ -1030,6 +1114,7 @@ function bindCarousel(c) {
     track.style.transform = `translateX(-${i * 100}%)`;
     const cnt = $('.cnt', c); if (cnt) cnt.textContent = `${i + 1}/${n}`;
     $$('.ig-dots i', c.parentElement).forEach((d, k) => d.classList.toggle('on', k === i));
+    $$('.story-bars i', c).forEach((d, k) => d.classList.toggle('on', k <= i));
   };
   $('.nav.l', c)?.addEventListener('click', () => go(Number(c.dataset.i) - 1));
   $('.nav.r', c)?.addEventListener('click', () => go(Number(c.dataset.i) + 1));

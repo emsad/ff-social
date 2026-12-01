@@ -208,3 +208,28 @@ export async function hideComment(commentId, hide = true) {
   const t = tokenOrThrow();
   return post(`/${commentId}`, { hide: hide ? 'true' : 'false' }, t.access_token);
 }
+
+// ---------- storie ----------
+export async function publishStory(post_, mediaUrl) {
+  const t = tokenOrThrow();
+  const media = post_.channels.story.media.map(getMedia).filter(Boolean);
+  if (!media.length) throw new Error('Storia: serve almeno un\'immagine o un video.');
+  if (media.some((m) => m.kind === 'pdf')) throw new Error('Storia: niente PDF.');
+  if (media.some((m) => m.kind === 'image' && m.mime !== 'image/jpeg')) throw new Error('Storia: le immagini devono essere JPEG.');
+  const ids = [];
+  for (const m of media) {
+    const params = m.kind === 'video' ? { media_type: 'STORIES', video_url: mediaUrl(m) } : { media_type: 'STORIES', image_url: mediaUrl(m) };
+    const c = await post(`/${t.account_id}/media`, params, t.access_token);
+    await waitReady(c.id, t.access_token, m.kind === 'video');
+    const pub = await post(`/${t.account_id}/media_publish`, { creation_id: c.id }, t.access_token);
+    ids.push(pub.id);
+  }
+  log(post_.id, 'story', 'info', `${ids.length} storie pubblicate`);
+  return { status: 'published', id: ids.join(','), url: t.account_name ? `https://www.instagram.com/stories/${t.account_name.replace(/^@/, '')}/` : null, at: nowIso() };
+}
+
+export async function followers() {
+  const t = tokenOrThrow();
+  const j = await get('/me', { fields: 'followers_count,media_count' }, t.access_token);
+  return j.followers_count ?? null;
+}

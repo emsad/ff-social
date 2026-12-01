@@ -7,7 +7,7 @@ const SUPPORTED = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 const INSTRUCTIONS = `FF Social è il pannello di programmazione post di Fabio Fregoni (LinkedIn profilo personale, Instagram professionale, Threads).
 Flusso tipico: 1) carica i media (carica_media_da_url, carica_media_base64, oppure via HTTP: POST ${S.BASE_URL}/api/media con header "Authorization: Bearer <token>" e "X-Filename: nome.ext", body = file binario) 2) crea_post con data/ora in ora italiana, testo e media per ciascun canale 3) verifica con lista_post.
-Regole: LinkedIn → carosello = 1 PDF da solo; oppure 1-20 immagini; oppure 1 video. Instagram → 1 immagine JPEG, carosello 2-10 JPEG/video, oppure 1 video = Reel. Threads → testo (max 500 caratteri), 1 immagine/video, o carosello 2-20. Niente PDF su Instagram e Threads. Testi scritti in prima persona singolare.
+Regole: LinkedIn → carosello = 1 PDF da solo; oppure 1-20 immagini; oppure 1 video. Instagram → 1 immagine JPEG, carosello 2-10 JPEG/video, oppure 1 video = Reel. Storia Instagram (canale "storia") → solo media, 1-10 immagini JPEG/video 9:16, una storia per elemento. Threads → testo (max 500 caratteri), 1 immagine/video, o carosello 2-20. Niente PDF su Instagram e Threads. Testi scritti in prima persona singolare.
 Stato "scheduled" = programmato (esce da solo all'orario). "draft" = bozza da approvare. Le date sono sempre in ora italiana (Europe/Rome), formato "AAAA-MM-GG HH:MM".`;
 
 const channelSchema = (desc) => ({
@@ -28,6 +28,7 @@ const postProps = {
   linkedin: channelSchema('Contenuto per LinkedIn'),
   instagram: channelSchema('Contenuto per Instagram'),
   threads: channelSchema('Contenuto per Threads (max 500 caratteri)'),
+  storia: channelSchema('Storia Instagram: solo media (ogni immagine/video = una storia, 9:16). Il testo viene ignorato.'),
   note: { type: 'string', description: 'Note interne (fonte, idea, riferimento al piano editoriale)' },
   testo_slide: { type: 'string', description: 'Testo di tutte le slide del carosello (una riga per slide: "1. TITOLO – sottotesto"). Serve all\'AI dei commenti come contesto. Passalo sempre per i caroselli.' },
 };
@@ -58,6 +59,7 @@ const TOOLS = [
   { name: 'nascondi_commento', description: 'Nasconde (o rende di nuovo visibile) un commento: spam, insulti, commenti offensivi. Non lo elimina.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, nascondi: { type: 'boolean', description: 'default true' }, motivo: { type: 'string' } }, required: ['id'] } },
   { name: 'ignora_commento', description: 'Segna un commento come gestito senza rispondere (emoji, ringraziamenti brevi…).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'statistiche', description: 'Riepilogo statistiche dei post pubblicati negli ultimi N giorni (Instagram e Threads), con classifica per interazioni.', inputSchema: { type: 'object', properties: { giorni: { type: 'integer', description: 'default 30' } } }, annotations: { readOnlyHint: true } },
+  { name: 'statistiche_linkedin', description: 'Salva le statistiche di un post LinkedIn lette a mano da Fabio (LinkedIn non le dà via API).', inputSchema: { type: 'object', properties: { id: { type: 'integer' }, impressioni: { type: 'integer' }, reazioni: { type: 'integer' }, commenti: { type: 'integer' }, condivisioni: { type: 'integer' } }, required: ['id'] } },
   { name: 'aggiorna_metriche', description: 'Aggiorna le metriche di un post pubblicato (Instagram e Threads: views, like, commenti, condivisioni…).', inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] } },
 ];
 
@@ -69,9 +71,10 @@ function toInternal(args, current) {
   if ('testo_slide' in args) out.slides_text = args.testo_slide;
   if ('data_ora' in args) out.scheduled_at = localToUtcIso(args.data_ora);
   if ('stato' in args) out.status = args.stato === 'bozza' ? 'draft' : 'scheduled';
-  if ('linkedin' in args || 'instagram' in args || 'threads' in args) {
+  if ('storia' in args) { args = { ...args, story: args.storia }; }
+  if ('linkedin' in args || 'instagram' in args || 'threads' in args || 'story' in args) {
     const ch = current ? structuredClone(current.channels) : DB.normalizeChannels({});
-    for (const c of ['linkedin', 'instagram', 'threads']) {
+    for (const c of ['linkedin', 'instagram', 'threads', 'story']) {
       if (!(c in args)) continue;
       const a = args[c] || {};
       ch[c] = {
@@ -92,6 +95,7 @@ function brief(p) {
     linkedin: o.channels.linkedin.enabled ? { testo: o.channels.linkedin.text.slice(0, 120), media: o.channels.linkedin.media.length, esito: o.results.linkedin || null } : null,
     instagram: o.channels.instagram.enabled ? { testo: o.channels.instagram.text.slice(0, 120), media: o.channels.instagram.media.length, esito: o.results.instagram || null } : null,
     threads: o.channels.threads.enabled ? { testo: o.channels.threads.text.slice(0, 120), media: o.channels.threads.media.length, esito: o.results.threads || null } : null,
+    storia: o.channels.story.enabled ? { media: o.channels.story.media.length, esito: o.results.story || null } : null,
   };
 }
 
@@ -166,6 +170,7 @@ async function callTool(name, a = {}) {
       }).sort((x, y) => y.interazioni - x.interazioni);
       return { giorni: d.days, post: rows };
     }
+    case 'statistiche_linkedin': return S.setLinkedinMetrics(a.id, { impressions: a.impressioni, reactions: a.reazioni, comments: a.commenti, reposts: a.condivisioni }).metrics.linkedin;
     case 'aggiorna_metriche': return (await S.refreshMetrics(a.id)).metrics;
     default: throw new HttpError(404, `Strumento sconosciuto: ${name}`);
   }

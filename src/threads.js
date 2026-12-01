@@ -182,3 +182,10 @@ export async function hideComment(replyId, hide = true) {
   const t = tokenOrThrow();
   return post(`/${replyId}/manage_reply`, { hide: hide ? 'true' : 'false' }, t.access_token);
 }
+
+export async function followers() {
+  const t = tokenOrThrow();
+  const j = await get(`/${t.account_id}/threads_insights`, { metric: 'followers_count' }, t.access_token);
+  const d = (j.data || [])[0];
+  return d?.total_value?.value ?? d?.values?.[0]?.value ?? null;
+}

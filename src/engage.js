@@ -112,7 +112,6 @@ export async function tick({ force = false, postId = null } = {}) {
         try { summary.newComments += await syncCommentsFor(p, ch); } catch (e) { summary.errors.push(`#${p.id} ${ch} commenti: ${e.message}`); }
       }
       if (metrics) {
-        if (p.results?.linkedin?.status === 'published') metrics.linkedin = { note: 'LinkedIn non fornisce statistiche dei post personali tramite API standard.' };
         DB.updatePost(p.id, { metrics });
       }
     }
@@ -122,6 +121,29 @@ export async function tick({ force = false, postId = null } = {}) {
     running = false;
   }
   return summary;
+}
+
+// ---------- follower (snapshot giornaliero) ----------
+const ymdRome = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(d);
+export function saveFollowers(channel, count, date = ymdRome(), manual = false) {
+  db.prepare(`INSERT INTO followers(date, channel, count, manual, updated_at) VALUES(?,?,?,?,?)
+    ON CONFLICT(date, channel) DO UPDATE SET count=excluded.count, manual=excluded.manual, updated_at=excluded.updated_at`)
+    .run(date, channel, Math.round(count), manual ? 1 : 0, nowIso());
+}
+export async function snapshotFollowers() {
+  const out = {};
+  for (const ch of ENGAGE_CHANNELS) {
+    try {
+      if (!DB.getToken(ch)) continue;
+      const n = await API[ch].followers();
+      if (n != null) { saveFollowers(ch, n); out[ch] = n; }
+    } catch (e) { out[ch] = `errore: ${e.message}`; }
+  }
+  return out;
+}
+export function listFollowers(days = 90) {
+  const since = ymdRome(new Date(Date.now() - days * 86400000));
+  return db.prepare('SELECT date, channel, count, manual FROM followers WHERE date >= ? ORDER BY date').all(since);
 }
 
 // ---------- azioni sui commenti ----------
@@ -183,10 +205,11 @@ export function statsData(days = 30) {
     days,
     posts: posts.map((p) => ({
       id: p.id, title: p.title, series: p.series, scheduled_at: p.scheduled_at, published_at: p.published_at,
-      channels: Object.fromEntries(['linkedin', 'instagram', 'threads'].filter((c) => p.channels[c].enabled).map((c) => [c, { url: p.results?.[c]?.url || null, status: p.results?.[c]?.status || null, metrics: p.metrics?.[c] || null }])),
+      channels: Object.fromEntries(['linkedin', 'instagram', 'threads', 'story'].filter((c) => p.channels[c].enabled).map((c) => [c, { url: p.results?.[c]?.url || null, status: p.results?.[c]?.status || null, metrics: p.metrics?.[c] || null }])),
       cover: p.channels.instagram.media[0] || p.channels.threads.media[0] || p.channels.linkedin.media[0] || null,
     })),
     history,
     comments,
+    followers: listFollowers(days + 1),
   };
 }
