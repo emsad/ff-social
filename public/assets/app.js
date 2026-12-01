@@ -396,7 +396,24 @@ async function renderConnections() {
       <div class="row2"><label class="field"><span>Versione API LinkedIn</span><input type="text" data-set="linkedin_version" value="${esc(settings.linkedin_version || '')}" placeholder="202605"></label>
       <label class="field"><span>Versione API Instagram</span><input type="text" data-set="instagram_version" value="${esc(settings.instagram_version || '')}" placeholder="v23.0"></label></div>
       <button class="btn btn-sm" data-save="adv">Salva</button>
+    </div>
+    <div class="card"><h2>🔒 Password di accesso</h2><p class="sub">Cambia la password per entrare in FF Social. Gli altri dispositivi collegati verranno disconnessi.</p>
+      <form id="pwForm">
+        <label class="field"><span>Password attuale</span><input type="password" id="pwCur" autocomplete="current-password" required></label>
+        <label class="field"><span>Nuova password (almeno 10 caratteri)</span><input type="password" id="pwNew" autocomplete="new-password" minlength="10" required></label>
+        <label class="field"><span>Ripeti nuova password</span><input type="password" id="pwNew2" autocomplete="new-password" minlength="10" required></label>
+        <button class="btn btn-sm btn-primary" type="submit">Cambia password</button>
+      </form>
     </div></div>`;
+  $('#pwForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const cur = $('#pwCur').value, n1 = $('#pwNew').value, n2 = $('#pwNew2').value;
+    if (n1 !== n2) return toast('Le due nuove password non coincidono', 'err');
+    try {
+      await api('/api/password', { method: 'POST', body: JSON.stringify({ current: cur, next: n1 }) });
+      e.target.reset(); toast('Password cambiata ✅', 'ok');
+    } catch (err) { toast(err.message, 'err'); }
+  };
   $$('[data-copy]').forEach((b) => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast('Copiato'); });
   $$('[data-disc]').forEach((b) => b.onclick = async () => {
     if (!confirm(`Scollegare ${CH_NAME[b.dataset.disc]}?`)) return;

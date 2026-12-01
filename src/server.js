@@ -22,15 +22,33 @@ if (!ADMIN_PASSWORD || !API_TOKEN) console.warn('⚠️  ADMIN_PASSWORD o API_TO
 
 // ---------- sessione ----------
 function sign(v) { return crypto.createHmac('sha256', SESSION_SECRET).update(v).digest('base64url'); }
+const sessionVersion = () => DB.getSetting('session_version', '1');
 function makeSession() {
-  const v = Buffer.from(JSON.stringify({ exp: Date.now() + SESSION_DAYS * 86400000 })).toString('base64url');
+  const v = Buffer.from(JSON.stringify({ exp: Date.now() + SESSION_DAYS * 86400000, sv: sessionVersion() })).toString('base64url');
   return `${v}.${sign(v)}`;
 }
 function validSession(c) {
   if (!c) return false;
   const [v, s] = c.split('.');
   if (!v || !s || !safeEqual(sign(v), s)) return false;
-  try { return JSON.parse(Buffer.from(v, 'base64url').toString()).exp > Date.now(); } catch { return false; }
+  try {
+    const d = JSON.parse(Buffer.from(v, 'base64url').toString());
+    return d.exp > Date.now() && String(d.sv || '1') === sessionVersion();
+  } catch { return false; }
+}
+
+// ---------- password (hash scrypt in settings; fallback su ADMIN_PASSWORD) ----------
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return `scrypt$${salt}$${crypto.scryptSync(pw, salt, 64).toString('hex')}`;
+}
+function checkPassword(pw) {
+  const stored = DB.getSetting('admin_password_hash');
+  if (stored) {
+    const [, salt, hash] = stored.split('$');
+    return safeEqual(crypto.scryptSync(String(pw), salt, 64).toString('hex'), hash);
+  }
+  return !!ADMIN_PASSWORD && safeEqual(pw, ADMIN_PASSWORD);
 }
 function isAuthed(req) {
   const auth = req.headers.authorization || '';
@@ -119,7 +137,7 @@ async function route(req, res) {
   // login
   if (p === '/login' && m === 'POST') {
     const b = await readJson(req);
-    if (!ADMIN_PASSWORD || !safeEqual(b.password || '', ADMIN_PASSWORD)) {
+    if (!checkPassword(b.password || '')) {
       await new Promise((r) => setTimeout(r, 800));
       return send(res, 401, { error: 'Password errata' });
     }
@@ -171,6 +189,17 @@ async function route(req, res) {
       mcp_url: `${S.BASE_URL}/mcp/${API_TOKEN}`,
       redirects: { linkedin: LI.redirectUri(S.BASE_URL), instagram: IG.redirectUri(S.BASE_URL), threads: TH.redirectUri(S.BASE_URL) },
     });
+  }
+
+  if (p === '/api/password' && m === 'POST') {
+    const b = await readJson(req);
+    if (!checkPassword(b.current || '')) { await new Promise((r) => setTimeout(r, 800)); throw new HttpError(403, 'La password attuale non è corretta'); }
+    const next = String(b.next || '');
+    if (next.length < 10) throw new HttpError(400, 'La nuova password deve avere almeno 10 caratteri');
+    DB.setSetting('admin_password_hash', hashPassword(next));
+    DB.setSetting('session_version', String(Number(sessionVersion()) + 1));
+    DB.log(null, null, 'info', 'Password di accesso cambiata');
+    return send(res, 200, { ok: true }, { 'Set-Cookie': `ffs=${makeSession()}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}` });
   }
 
   if (p === '/api/settings') {
