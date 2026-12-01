@@ -47,6 +47,36 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT
 );
+CREATE TABLE IF NOT EXISTS metrics_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  post_id INTEGER NOT NULL,
+  channel TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mh_post ON metrics_history(post_id, channel, created_at);
+CREATE TABLE IF NOT EXISTS comments (
+  id TEXT PRIMARY KEY,
+  channel TEXT NOT NULL,
+  post_id INTEGER,
+  media_id TEXT,
+  parent_id TEXT,
+  username TEXT,
+  text TEXT,
+  timestamp TEXT,
+  like_count INTEGER DEFAULT 0,
+  hidden INTEGER DEFAULT 0,
+  is_own INTEGER DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'new',
+  draft TEXT,
+  draft_note TEXT,
+  reply_text TEXT,
+  reply_id TEXT,
+  replied_at TEXT,
+  first_seen TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_comments_status ON comments(status, timestamp);
 CREATE TABLE IF NOT EXISTS logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   post_id INTEGER,

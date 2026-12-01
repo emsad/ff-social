@@ -179,3 +179,32 @@ export function status() {
     note: 'Il token Instagram si rinnova da solo.',
   };
 }
+
+// ---------- commenti ----------
+export async function listComments(mediaId) {
+  const t = tokenOrThrow();
+  const out = [];
+  let url = `${GRAPH}/${v()}/${mediaId}/comments?${new URLSearchParams({
+    fields: 'id,text,username,timestamp,like_count,hidden,replies{id,text,username,timestamp,like_count,hidden}',
+    limit: '50', access_token: t.access_token,
+  })}`;
+  for (let page = 0; url && page < 10; page++) {
+    const j = await getJson(url);
+    for (const c of j.data || []) {
+      out.push({ ...c, parent_id: null });
+      for (const r of c.replies?.data || []) out.push({ ...r, parent_id: c.id });
+    }
+    url = j.paging?.next || null;
+  }
+  return { comments: out, me: (t.account_name || '').replace(/^@/, '') };
+}
+
+export async function replyComment(commentId, text) {
+  const t = tokenOrThrow();
+  return post(`/${commentId}/replies`, { message: text }, t.access_token);
+}
+
+export async function hideComment(commentId, hide = true) {
+  const t = tokenOrThrow();
+  return post(`/${commentId}`, { hide: hide ? 'true' : 'false' }, t.access_token);
+}

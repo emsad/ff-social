@@ -1,5 +1,6 @@
 import * as DB from './db.js';
 import * as S from './posts.js';
+import * as E from './engage.js';
 import { localToUtcIso, utcToLocal, HttpError } from './util.js';
 
 const SUPPORTED = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -47,6 +48,15 @@ const TOOLS = [
   { name: 'carica_media_da_url', description: 'Scarica un file da un URL pubblico e lo aggiunge alla libreria media.', inputSchema: { type: 'object', properties: { url: { type: 'string' }, nome: { type: 'string', description: 'Nome file con estensione' } }, required: ['url'] } },
   { name: 'carica_media_base64', description: 'Carica un file piccolo (< 8 MB) passato in base64.', inputSchema: { type: 'object', properties: { nome: { type: 'string', description: 'Nome con estensione, es. slide-01.jpg' }, base64: { type: 'string' } }, required: ['nome', 'base64'] } },
   { name: 'lista_media', description: 'Elenca i media della libreria (più recenti prima).', inputSchema: { type: 'object', properties: { limite: { type: 'integer' }, cerca: { type: 'string' } } }, annotations: { readOnlyHint: true } },
+  {
+    name: 'lista_commenti', description: 'Commenti e risposte ricevuti su Instagram e Threads. stato: todo (da gestire = nuovi + bozze), new, draft, replied, hidden, ignored. Sincronizza prima se serve.',
+    inputSchema: { type: 'object', properties: { stato: { type: 'string', enum: ['todo', 'new', 'draft', 'replied', 'hidden', 'ignored'] }, canale: { type: 'string', enum: ['instagram', 'threads'] }, sincronizza: { type: 'boolean', description: 'Scarica prima i commenti nuovi dai social' } } },
+  },
+  { name: 'prepara_risposta', description: 'Salva una BOZZA di risposta a un commento (non la pubblica). Fabio la approva dall\'inbox. Prima persona singolare, tono di Fabio.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, testo: { type: 'string' }, nota: { type: 'string', description: 'Nota per Fabio (perché questa risposta, dubbi)' } }, required: ['id', 'testo'] } },
+  { name: 'invia_risposta', description: 'Pubblica la risposta a un commento. Usalo SOLO se Fabio ha approvato esplicitamente quel testo.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, testo: { type: 'string', description: 'Se vuoto usa la bozza salvata' } }, required: ['id'] } },
+  { name: 'nascondi_commento', description: 'Nasconde (o rende di nuovo visibile) un commento: spam, insulti, commenti offensivi. Non lo elimina.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, nascondi: { type: 'boolean', description: 'default true' }, motivo: { type: 'string' } }, required: ['id'] } },
+  { name: 'ignora_commento', description: 'Segna un commento come gestito senza rispondere (emoji, ringraziamenti brevi…).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+  { name: 'statistiche', description: 'Riepilogo statistiche dei post pubblicati negli ultimi N giorni (Instagram e Threads), con classifica per interazioni.', inputSchema: { type: 'object', properties: { giorni: { type: 'integer', description: 'default 30' } } }, annotations: { readOnlyHint: true } },
   { name: 'aggiorna_metriche', description: 'Aggiorna le metriche di un post pubblicato (Instagram e Threads: views, like, commenti, condivisioni…).', inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] } },
 ];
 
@@ -124,6 +134,35 @@ async function callTool(name, a = {}) {
       let list = DB.listMedia(500).map(S.mediaOut);
       if (a.cerca) list = list.filter((m) => m.name.toLowerCase().includes(String(a.cerca).toLowerCase()));
       return list.slice(0, a.limite || 50);
+    }
+    case 'lista_commenti': {
+      if (a.sincronizza) await E.tick({ force: true });
+      const list = E.listComments({ status: a.stato || 'todo', channel: a.canale });
+      return {
+        conteggi: E.commentCounts(),
+        commenti: list.map((c) => ({ id: c.id, canale: c.channel, post: c.post_id ? `#${c.post_id} ${DB.getPost(c.post_id)?.title || ''}` : null, utente: c.username, testo: c.text, data: utcToLocal(c.timestamp), risposta_a: c.parent_id, stato: c.status, bozza: c.draft || null, nascosto: c.hidden })),
+      };
+    }
+    case 'prepara_risposta': return E.saveDraft(a.id, a.testo, a.nota);
+    case 'invia_risposta': return E.reply(a.id, a.testo);
+    case 'nascondi_commento': {
+      const r = await E.hide(a.id, a.nascondi !== false);
+      if (a.motivo) DB.log(r.post_id, r.channel, 'info', `Motivo: ${a.motivo}`);
+      return r;
+    }
+    case 'ignora_commento': return E.setStatus(a.id, 'ignored');
+    case 'statistiche': {
+      const d = E.statsData(a.giorni || 30);
+      const rows = d.posts.map((p) => {
+        const tot = { views: 0, interazioni: 0 };
+        for (const [c, x] of Object.entries(p.channels)) {
+          const mm = x.metrics || {};
+          tot.views += mm.views || 0;
+          tot.interazioni += (mm.likes || 0) + (mm.comments || 0) + (mm.replies || 0) + (mm.shares || 0) + (mm.saved || 0) + (mm.reposts || 0) + (mm.quotes || 0);
+        }
+        return { id: p.id, titolo: p.title, serie: p.series, pubblicato: utcToLocal(p.published_at), ...tot, canali: Object.fromEntries(Object.entries(p.channels).map(([c, x]) => [c, x.metrics])) };
+      }).sort((x, y) => y.interazioni - x.interazioni);
+      return { giorni: d.days, post: rows };
     }
     case 'aggiorna_metriche': return (await S.refreshMetrics(a.id)).metrics;
     default: throw new HttpError(404, `Strumento sconosciuto: ${name}`);

@@ -100,6 +100,8 @@ const pill = (st) => `<span class="pill st-${st}">${ST_LABEL[st] || st}</span>`;
 
 // ---------------- nav ----------------
 function renderNavDots() {
+  const todo = S.status?.comments?.todo || 0;
+  const nb = $('#navComments'); if (nb) { nb.textContent = todo; nb.classList.toggle('hidden', !todo); }
   const c = S.status?.connections || {};
   $('#navDots').innerHTML = CH.map((k) => {
     const x = c[k] || {};
@@ -130,14 +132,15 @@ function route() {
   if (a === 'post' && b) { if (!$('.drawer')) renderView(); openEditor(Number(b)); return; }
   if (a === 'nuovo') { if (!$('.drawer')) renderView(); openEditor(null, b); return; }
   closeEditor(true);
-  if (['calendario', 'lista', 'media', 'connessioni'].includes(a)) S.view = a;
+  if (['calendario', 'lista', 'media', 'connessioni', 'statistiche', 'commenti'].includes(a)) S.view = a;
   renderView();
 }
 let lastViewHash = '#calendario';
 function renderView() {
   setActiveNav();
   lastViewHash = `#${S.view}`;
-  ({ calendario: renderCalendar, lista: renderList, media: renderMedia, connessioni: renderConnections })[S.view]();
+  if (S.view !== 'statistiche') killCharts();
+  ({ calendario: renderCalendar, lista: renderList, media: renderMedia, connessioni: renderConnections, statistiche: renderStats, commenti: renderComments })[S.view]();
 }
 
 // ---------------- calendario ----------------
@@ -347,6 +350,202 @@ async function uploadFiles(files, dz, after) {
   if (done.length) toast(`${done.length} file caricat${done.length === 1 ? 'o' : 'i'}`, 'ok');
   S.media = [...done, ...S.media];
   after && after(done);
+}
+
+// ---------------- statistiche ----------------
+const MET_LABEL = { views: 'Visualizzazioni', reach: 'Copertura', likes: 'Like', comments: 'Commenti', replies: 'Risposte', shares: 'Condivisioni', saved: 'Salvataggi', reposts: 'Repost', quotes: 'Citazioni', total_interactions: 'Interazioni' };
+const CH_COLOR = { instagram: '#E1306C', threads: '#16161A', linkedin: '#0A66C2' };
+function interactions(m) { if (!m || m.error) return 0; return (m.likes || 0) + (m.comments || 0) + (m.replies || 0) + (m.shares || 0) + (m.saved || 0) + (m.reposts || 0) + (m.quotes || 0); }
+function viewsOf(m) { return m && !m.error ? (m.views || m.reach || 0) : 0; }
+const nf = (n) => new Intl.NumberFormat('it-IT').format(Math.round(n || 0));
+const pct = (n) => `${(n * 100).toFixed(1).replace('.', ',')}%`;
+let charts = [];
+function killCharts() { charts.forEach((c) => c.destroy()); charts = []; }
+S.statsDays = S.statsDays || 30; S.statsCh = S.statsCh || 'all'; S.statsSort = S.statsSort || 'inter';
+
+async function renderStats() {
+  $('#topbar').innerHTML = `<h1>Statistiche</h1><div class="spacer"></div>
+    <div class="seg">${[['all', 'Tutti'], ['instagram', 'Instagram'], ['threads', 'Threads']].map(([k, l]) => `<button data-sc="${k}" class="${S.statsCh === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg">${[[7, '7 giorni'], [30, '30 giorni'], [90, '90 giorni']].map(([k, l]) => `<button data-sd="${k}" class="${S.statsDays === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <button class="btn" id="statsRefresh">↻ Aggiorna ora</button>`;
+  $$('[data-sc]').forEach((b) => b.onclick = () => { S.statsCh = b.dataset.sc; renderStats(); });
+  $$('[data-sd]').forEach((b) => b.onclick = () => { S.statsDays = Number(b.dataset.sd); renderStats(); });
+  $('#statsRefresh').onclick = async (e) => { e.currentTarget.disabled = true; e.currentTarget.textContent = 'Aggiorno…'; try { await api('/api/stats/refresh', { method: 'POST' }); toast('Statistiche aggiornate', 'ok'); } catch (err) { toast(err.message, 'err'); } renderStats(); };
+  killCharts();
+  $('#content').innerHTML = '<div class="empty">Carico le statistiche…</div>';
+  const d = await api(`/api/stats?days=${S.statsDays}`);
+  const chs = S.statsCh === 'all' ? ['instagram', 'threads'] : [S.statsCh];
+  const rows = d.posts.map((p) => {
+    const r = { p, views: 0, inter: 0, likes: 0, comments: 0, shares: 0, saved: 0, byCh: {} };
+    for (const c of chs) {
+      const m = p.channels[c]?.metrics; if (!m) continue;
+      r.byCh[c] = interactions(m);
+      r.views += viewsOf(m); r.inter += interactions(m); r.likes += m.likes || 0;
+      r.comments += (m.comments || 0) + (m.replies || 0); r.shares += (m.shares || 0) + (m.reposts || 0) + (m.quotes || 0); r.saved += m.saved || 0;
+    }
+    r.er = r.views ? r.inter / r.views : 0;
+    return r;
+  });
+  if (!rows.length) {
+    $('#content').innerHTML = `<div class="empty"><b>Ancora nessun dato</b>Le statistiche compaiono dopo la prima pubblicazione. Si aggiornano da sole: ogni ora per le prime 8 ore, ogni 3 ore fino a 24, ogni 6 ore fino a 3 giorni, poi una volta al giorno.</div>`;
+    return;
+  }
+  const T = rows.reduce((a, r) => ({ views: a.views + r.views, inter: a.inter + r.inter, comments: a.comments + r.comments, value: a.value + r.saved + r.shares }), { views: 0, inter: 0, comments: 0, value: 0 });
+  const top = rows.slice().sort((a, b) => b.inter - a.inter);
+  const bySeries = {};
+  for (const r of rows) { const k = r.p.series || 'Senza serie'; (bySeries[k] ||= []).push(r); }
+  const seriesArr = Object.entries(bySeries).map(([k, rs]) => ({ k, n: rs.length, avg: rs.reduce((s, r) => s + r.inter, 0) / rs.length, er: rs.reduce((s, r) => s + r.er, 0) / rs.length })).sort((a, b) => b.avg - a.avg);
+  const wd = [...Array(7)].map(() => ({ s: 0, n: 0 }));
+  const hr = {};
+  for (const r of rows) {
+    const l = isoToLocal(r.p.published_at || r.p.scheduled_at);
+    const w = weekday(l.date); wd[w].s += r.inter; wd[w].n++;
+    const h = l.time.slice(0, 2); (hr[h] ||= { s: 0, n: 0 }); hr[h].s += r.inter; hr[h].n++;
+  }
+  const bestDay = wd.map((x, i) => ({ i, avg: x.n ? x.s / x.n : -1 })).sort((a, b) => b.avg - a.avg)[0];
+  const DAYS = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'];
+  const bestHour = Object.entries(hr).map(([h, x]) => ({ h, avg: x.s / x.n })).sort((a, b) => b.avg - a.avg)[0];
+
+  $('#content').innerHTML = `
+    <div class="note">ℹ️ Dati di <b>Instagram</b> e <b>Threads</b>. LinkedIn non fornisce le statistiche dei profili personali tramite API: quelle le trovi su LinkedIn.</div>
+    <div class="kpis">
+      <div class="kpi"><span>👁 Visualizzazioni</span><b>${nf(T.views)}</b><small>${rows.length} post</small></div>
+      <div class="kpi"><span>❤️ Interazioni</span><b>${nf(T.inter)}</b><small>like, commenti, condivisioni, salvataggi</small></div>
+      <div class="kpi"><span>📈 Tasso di interazione</span><b>${T.views ? pct(T.inter / T.views) : '–'}</b><small>interazioni / visualizzazioni</small></div>
+      <div class="kpi"><span>💾 Salvataggi + condivisioni</span><b>${nf(T.value)}</b><small>il segnale di valore più forte</small></div>
+      <div class="kpi"><span>💬 Commenti</span><b>${nf(T.comments)}</b><small>commenti e risposte</small></div>
+    </div>
+    <div class="insights">
+      <div class="insight"><span>Post migliore</span><b>${esc(postTitleStats(top[0].p))}</b><small>${nf(top[0].inter)} interazioni · ${nf(top[0].views)} visualizzazioni</small></div>
+      <div class="insight"><span>Serie che funziona meglio</span><b>${esc(seriesArr[0].k)}</b><small>media ${nf(seriesArr[0].avg)} interazioni a post (${seriesArr[0].n} post)</small></div>
+      <div class="insight"><span>Momento migliore</span><b>${bestDay.avg >= 0 ? DAYS[bestDay.i] : '–'}${bestHour ? ` · ore ${bestHour.h}` : ''}</b><small>${rows.length < 8 ? 'servono più post per un dato affidabile' : 'in base alla media interazioni'}</small></div>
+    </div>
+    <div class="charts">
+      <div class="chart-card wide"><h3>Andamento nel tempo</h3><p>Visualizzazioni e interazioni cumulate di tutti i post del periodo</p><div class="chart-box"><canvas id="chTime"></canvas></div></div>
+      <div class="chart-card"><h3>Classifica post</h3><p>Interazioni per post, divise per canale</p><div class="chart-box tall"><canvas id="chTop"></canvas></div></div>
+      <div class="chart-card"><h3>Serie a confronto</h3><p>Media interazioni per post e tasso di interazione</p><div class="chart-box tall"><canvas id="chSeries"></canvas></div></div>
+      <div class="chart-card wide"><h3>Giorno della settimana</h3><p>Media interazioni dei post pubblicati in ciascun giorno</p><div class="chart-box"><canvas id="chDay"></canvas></div></div>
+    </div>
+    <h3 style="margin:8px 0 10px">Tutti i post</h3>
+    <table class="stats"><thead><tr><th></th><th data-sort="title">Post</th><th data-sort="date">Data</th><th class="num" data-sort="views">Visual.</th><th class="num" data-sort="likes">Like</th><th class="num" data-sort="comments">Commenti</th><th class="num" data-sort="shares">Condiv.</th><th class="num" data-sort="saved">Salvati</th><th class="num" data-sort="inter">Interaz.</th><th class="num" data-sort="er">Tasso</th><th>Link</th></tr></thead>
+    <tbody id="statsBody"></tbody></table>`;
+  const drawTable = () => {
+    const k = S.statsSort;
+    const sorted = rows.slice().sort((a, b) => k === 'title' ? postTitleStats(a.p).localeCompare(postTitleStats(b.p)) : k === 'date' ? (b.p.published_at || '').localeCompare(a.p.published_at || '') : (b[k] || 0) - (a[k] || 0));
+    $('#statsBody').innerHTML = sorted.map((r) => `<tr data-pid="${r.p.id}">
+      <td><div class="tthumb" style="${r.p.cover?.kind === 'image' ? `background-image:url('${r.p.cover.url}')` : ''}"></div></td>
+      <td><b>${esc(postTitleStats(r.p))}</b><br><span class="muted" style="font-size:12px">${esc(r.p.series || '')}</span></td>
+      <td>${r.p.published_at ? fmt(isoToLocal(r.p.published_at).date, { day: 'numeric', month: 'short' }) : ''}</td>
+      <td class="num">${nf(r.views)}</td><td class="num">${nf(r.likes)}</td><td class="num">${nf(r.comments)}</td><td class="num">${nf(r.shares)}</td><td class="num">${nf(r.saved)}</td><td class="num"><b>${nf(r.inter)}</b></td><td class="num">${r.views ? pct(r.er) : '–'}</td>
+      <td>${CH.filter((c) => r.p.channels[c]?.url).map((c) => `<a href="${esc(r.p.channels[c].url)}" target="_blank" title="${CH_NAME[c]}" class="ch ch-${c}" onclick="event.stopPropagation()">${ICON[c]}</a>`).join(' ')}</td></tr>`).join('');
+    $$('#statsBody tr').forEach((tr) => tr.onclick = () => { location.hash = `post/${tr.dataset.pid}`; });
+  };
+  $$('th[data-sort]').forEach((th) => th.onclick = () => { S.statsSort = th.dataset.sort; drawTable(); });
+  drawTable();
+
+  if (!window.Chart) return;
+  Chart.defaults.font.family = 'Inter, sans-serif'; Chart.defaults.color = '#74747D'; Chart.defaults.borderColor = '#EFEDE8';
+  // andamento: per ogni giorno, somma dell'ultimo valore noto di ogni post/canale
+  const days = []; const start = addDays(todayYmd(), -(S.statsDays - 1));
+  for (let i = 0; i < S.statsDays; i++) days.push(addDays(start, i));
+  const hist = d.history.filter((h) => chs.includes(h.channel));
+  const viewsSeries = []; const interSeries = [];
+  for (const day of days) {
+    const end = localToIso(addDays(day, 1), '00:00');
+    const last = {};
+    for (const h of hist) if (h.created_at < end) last[`${h.post_id}|${h.channel}`] = h.data;
+    let v = 0, it = 0; for (const m of Object.values(last)) { v += viewsOf(m); it += interactions(m); }
+    viewsSeries.push(v); interSeries.push(it);
+  }
+  charts.push(new Chart($('#chTime'), {
+    type: 'line',
+    data: { labels: days.map((x) => fmt(x, { day: 'numeric', month: 'short' })), datasets: [
+      { label: 'Visualizzazioni', data: viewsSeries, borderColor: '#3D63FF', backgroundColor: 'rgba(61,99,255,.08)', fill: true, tension: .35, pointRadius: 0, yAxisID: 'y' },
+      { label: 'Interazioni', data: interSeries, borderColor: '#E1306C', backgroundColor: 'transparent', tension: .35, pointRadius: 0, yAxisID: 'y1' },
+    ] },
+    options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { position: 'bottom' } },
+      scales: { y: { beginAtZero: true, title: { display: true, text: 'Visualizzazioni' } }, y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Interazioni' } }, x: { grid: { display: false } } } },
+  }));
+  const top10 = top.slice(0, 10);
+  charts.push(new Chart($('#chTop'), {
+    type: 'bar',
+    data: { labels: top10.map((r) => postTitleStats(r.p).slice(0, 34)), datasets: chs.map((c) => ({ label: CH_NAME[c], data: top10.map((r) => r.byCh[c] || 0), backgroundColor: CH_COLOR[c], borderRadius: 4 })) },
+    options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { x: { stacked: true, beginAtZero: true }, y: { stacked: true, grid: { display: false } } } },
+  }));
+  charts.push(new Chart($('#chSeries'), {
+    type: 'bar',
+    data: { labels: seriesArr.map((s) => s.k), datasets: [
+      { label: 'Media interazioni', data: seriesArr.map((s) => Math.round(s.avg)), backgroundColor: '#3D63FF', borderRadius: 6, yAxisID: 'y' },
+      { label: 'Tasso di interazione %', data: seriesArr.map((s) => +(s.er * 100).toFixed(2)), backgroundColor: '#F2B84B', borderRadius: 6, yAxisID: 'y1' },
+    ] },
+    options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true }, y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false } }, x: { grid: { display: false } } } },
+  }));
+  charts.push(new Chart($('#chDay'), {
+    type: 'bar',
+    data: { labels: DAYS, datasets: [{ label: 'Media interazioni', data: wd.map((x) => (x.n ? Math.round(x.s / x.n) : 0)), backgroundColor: wd.map((x, i) => (i === bestDay.i && x.n ? '#13A15B' : '#D9D6CE')), borderRadius: 6 }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { afterLabel: (c) => `${wd[c.dataIndex].n} post` } } }, scales: { y: { beginAtZero: true }, x: { grid: { display: false } } } },
+  }));
+}
+function postTitleStats(p) { return p.title || `Post #${p.id}`; }
+
+// ---------------- commenti ----------------
+S.cmFilter = S.cmFilter || 'todo';
+function timeAgo(iso) {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min fa`;
+  if (s < 86400) return `${Math.round(s / 3600)} h fa`;
+  return `${Math.round(s / 86400)} g fa`;
+}
+async function renderComments() {
+  $('#topbar').innerHTML = `<h1>Commenti</h1><div class="spacer"></div>
+    <div class="seg">${[['todo', 'Da gestire'], ['replied', 'Risposti'], ['hidden', 'Nascosti'], ['ignored', 'Ignorati'], ['', 'Tutti']].map(([k, l]) => `<button data-cf="${k}" class="${S.cmFilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <button class="btn" id="cmSync">↻ Sincronizza</button>`;
+  $$('[data-cf]').forEach((b) => b.onclick = () => { S.cmFilter = b.dataset.cf; renderComments(); });
+  $('#cmSync').onclick = async (e) => { e.currentTarget.disabled = true; e.currentTarget.textContent = 'Sincronizzo…'; try { const r = await api('/api/comments/sync', { method: 'POST' }); toast(`${r.newComments || 0} nuovi commenti`, 'ok'); } catch (err) { toast(err.message, 'err'); } renderComments(); };
+  const d = await api(`/api/comments${S.cmFilter ? `?status=${S.cmFilter}` : ''}`);
+  S.status && (S.status.comments = d.counts); renderNavDots();
+  if (!d.comments.length) {
+    $('#content').innerHTML = `<div class="empty"><b>${S.cmFilter === 'todo' ? 'Tutto gestito 🎉' : 'Nessun commento'}</b>I commenti di Instagram e Threads arrivano qui da soli, con la stessa frequenza delle statistiche.</div>`;
+    return;
+  }
+  $('#content').innerHTML = `<div class="note">I commenti LinkedIn non sono disponibili tramite API per i profili personali. Qui trovi <b>Instagram</b> e <b>Threads</b>. Le bozze preparate da Claude restano ferme finché non premi <b>Invia risposta</b>.</div>` +
+    d.comments.map((c) => {
+      const p = d.posts[c.post_id];
+      const done = ['replied', 'hidden', 'ignored'].includes(c.status);
+      return `<div class="cm st-${c.status}" data-cid="${esc(c.id)}">
+        <div class="cthumb" data-open="${c.post_id || ''}" style="${p?.cover?.kind === 'image' ? `background-image:url('${p.cover.url}')` : ''}">${p?.cover ? '' : 'post'}</div>
+        <div>
+          <div class="cm-head"><span class="ch ch-${c.channel}">${ICON[c.channel]}</span><b>@${esc(c.username)}</b><span class="muted">${timeAgo(c.timestamp)}</span>
+            ${c.like_count ? `<span class="muted">♡ ${c.like_count}</span>` : ''}
+            <span style="margin-left:auto">${pill(({ new: 'scheduled', draft: 'partial', replied: 'published', hidden: 'failed', ignored: 'draft' })[c.status]).replace(/>[^<]*<\/span>$/, `>${({ new: 'Nuovo', draft: 'Bozza pronta', replied: 'Risposto', hidden: 'Nascosto', ignored: 'Ignorato' })[c.status] || c.status}</span>`)}</span></div>
+          <div class="cm-post">${p ? `su “${esc(p.title || 'post')}”` : ''}${c.parent_id ? ' · <span class="cm-reply-to">risposta a un altro commento</span>' : ''}
+            ${p?.urls?.[c.channel] ? ` · <a href="${esc(p.urls[c.channel])}" target="_blank">apri sul social ↗</a>` : ''}</div>
+          <div class="cm-text">${esc(c.text)}</div>
+          ${c.status === 'replied' && c.reply_text ? `<div class="sent">↳ ${esc(c.reply_text)}</div>` : ''}
+          ${!done ? `${c.draft_note ? `<div class="draft-note">💡 ${esc(c.draft_note)}</div>` : ''}
+            <textarea data-draft placeholder="Scrivi la risposta…">${esc(c.draft || '')}</textarea>
+            <div class="actions">
+              <button class="btn btn-sm btn-primary" data-act="reply">${ICON.send} Invia risposta</button>
+              <button class="btn btn-sm" data-act="save">Salva bozza</button>
+              <button class="btn btn-sm btn-ghost" data-act="ignore">Ignora</button>
+              <button class="btn btn-sm btn-ghost btn-danger" data-act="hide">Nascondi</button>
+            </div>` : `<div class="actions">${c.status === 'hidden' ? '<button class="btn btn-sm" data-act="unhide">Rendi visibile</button>' : ''}${c.status === 'ignored' ? '<button class="btn btn-sm" data-act="reopen">Riapri</button>' : ''}</div>`}
+        </div></div>`;
+    }).join('');
+  $$('[data-open]').forEach((el) => el.dataset.open && (el.onclick = () => { location.hash = `post/${el.dataset.open}`; }));
+  $$('.cm [data-act]').forEach((b) => b.onclick = async () => {
+    const box = b.closest('.cm'); const id = encodeURIComponent(box.dataset.cid); const txt = $('[data-draft]', box)?.value || '';
+    const act = b.dataset.act;
+    try {
+      if (act === 'reply') { if (!txt.trim()) return toast('Scrivi prima la risposta', 'err'); if (!confirm('Pubblicare questa risposta?')) return; b.disabled = true; await api(`/api/comments/${id}/reply`, { method: 'POST', body: JSON.stringify({ text: txt }) }); toast('Risposta pubblicata', 'ok'); }
+      if (act === 'save') { await api(`/api/comments/${id}/draft`, { method: 'PUT', body: JSON.stringify({ draft: txt }) }); toast('Bozza salvata'); }
+      if (act === 'ignore') await api(`/api/comments/${id}/status`, { method: 'POST', body: JSON.stringify({ status: 'ignored' }) });
+      if (act === 'reopen') await api(`/api/comments/${id}/status`, { method: 'POST', body: JSON.stringify({ status: 'new' }) });
+      if (act === 'hide') { if (!confirm('Nascondere questo commento? Resta visibile solo all\'autore.')) return; await api(`/api/comments/${id}/hide`, { method: 'POST', body: JSON.stringify({ hidden: true }) }); toast('Commento nascosto'); }
+      if (act === 'unhide') await api(`/api/comments/${id}/hide`, { method: 'POST', body: JSON.stringify({ hidden: false }) });
+      renderComments();
+    } catch (err) { toast(err.message, 'err'); b.disabled = false; }
+  });
 }
 
 // ---------------- connessioni ----------------
@@ -820,6 +1019,6 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if ($('.modal')) { $('.modal-ov')?.remove(); $('.modal')?.remove(); } else if (ED) tryClose(); }
 });
 window.addEventListener('hashchange', route);
-setInterval(async () => { if (!ED && document.visibilityState === 'visible') { await loadAll(); if (['calendario', 'lista'].includes(S.view)) renderView(); } }, 60000);
+setInterval(async () => { if (!ED && document.visibilityState === 'visible') { await loadAll(); if (['calendario', 'lista'].includes(S.view)) renderView(); else renderNavDots(); } }, 60000);
 loadAll().then(route).catch((e) => toast(e.message, 'err'));
 })();

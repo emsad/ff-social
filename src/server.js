@@ -9,6 +9,7 @@ import * as LI from './linkedin.js';
 import * as IG from './instagram.js';
 import * as TH from './threads.js';
 import { handleMcp } from './mcp.js';
+import * as E from './engage.js';
 import { send, readJson, HttpError, parseCookies, safeEqual, rid, nowIso } from './util.js';
 
 const PORT = Number(process.env.PORT || 8080);
@@ -185,6 +186,7 @@ async function route(req, res) {
   if (p === '/api/status' && m === 'GET') {
     return send(res, 200, {
       connections: S.connectionStatus(),
+      comments: E.commentCounts(),
       base_url: S.BASE_URL,
       mcp_url: `${S.BASE_URL}/mcp/${API_TOKEN}`,
       redirects: { linkedin: LI.redirectUri(S.BASE_URL), instagram: IG.redirectUri(S.BASE_URL), threads: TH.redirectUri(S.BASE_URL) },
@@ -260,6 +262,38 @@ async function route(req, res) {
 
   if (p === '/api/logs' && m === 'GET') return send(res, 200, DB.listLogs(200));
 
+  // ---- statistiche ----
+  if (p === '/api/stats' && m === 'GET') {
+    const data = E.statsData(Math.min(365, Number(url.searchParams.get('days') || 30)));
+    for (const x of data.posts) x.cover = x.cover ? S.mediaOut(DB.getMedia(x.cover)) : null;
+    return send(res, 200, data);
+  }
+  if (p === '/api/stats/refresh' && m === 'POST') return send(res, 200, await E.tick({ force: true }));
+
+  // ---- commenti ----
+  if (p === '/api/comments' && m === 'GET') {
+    const list = E.listComments({ status: url.searchParams.get('status') || undefined, channel: url.searchParams.get('channel') || undefined });
+    const posts = {};
+    for (const c of list) {
+      if (c.post_id && !(c.post_id in posts)) {
+        const po = DB.getPost(c.post_id);
+        const mid = po && (po.channels.instagram.media[0] || po.channels.threads.media[0] || po.channels.linkedin.media[0]);
+        posts[c.post_id] = po ? { id: po.id, title: po.title, cover: mid ? S.mediaOut(DB.getMedia(mid)) : null, urls: { instagram: po.results?.instagram?.url, threads: po.results?.threads?.url } } : null;
+      }
+    }
+    return send(res, 200, { comments: list, posts, counts: E.commentCounts() });
+  }
+  if (p === '/api/comments/sync' && m === 'POST') return send(res, 200, await E.tick({ force: true }));
+  mm = p.match(/^\/api\/comments\/([^/]+)\/(reply|hide|status|draft)$/);
+  if (mm && (m === 'POST' || m === 'PUT')) {
+    const id = decodeURIComponent(mm[1]);
+    const b = await readJson(req);
+    if (mm[2] === 'reply') return send(res, 200, await E.reply(id, b.text));
+    if (mm[2] === 'hide') return send(res, 200, await E.hide(id, b.hidden !== false));
+    if (mm[2] === 'status') return send(res, 200, E.setStatus(id, b.status));
+    if (mm[2] === 'draft') return send(res, 200, E.saveDraft(id, b.draft, b.note));
+  }
+
   return send(res, 404, { error: 'Endpoint non trovato' });
 }
 
@@ -298,4 +332,11 @@ async function refreshTokens() {
   try { await TH.refreshIfNeeded(20); } catch (e) { DB.log(null, 'threads', 'error', `Rinnovo token fallito: ${e.message}`); }
 }
 setInterval(refreshTokens, 6 * 3600000);
+
+// statistiche + commenti (scaglioni: 1h / 3h / 6h / 24h) — controllo ogni 5 minuti
+async function engageTick() {
+  try { const r = await E.tick(); if (r.errors?.length) console.warn('engage', r.errors.slice(0, 5)); } catch (e) { console.error('engage', e); }
+}
+setInterval(engageTick, 5 * 60000);
+setTimeout(engageTick, 20000);
 setTimeout(refreshTokens, 10000);

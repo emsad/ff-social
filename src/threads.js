@@ -2,7 +2,7 @@ import { getSetting, getToken, saveToken, getMedia, log } from './db.js';
 import { sleep, nowIso } from './util.js';
 
 const GRAPH = 'https://graph.threads.net';
-export const TH_SCOPES = 'threads_basic,threads_content_publish,threads_manage_insights,threads_manage_replies';
+export const TH_SCOPES = 'threads_basic,threads_content_publish,threads_manage_insights,threads_manage_replies,threads_read_replies';
 const v = () => getSetting('threads_version', '') || 'v1.0';
 
 export function redirectUri(base) {
@@ -146,4 +146,39 @@ export function status() {
     expired: t?.expires_at ? new Date(t.expires_at) <= new Date() : false,
     note: 'Il token Threads si rinnova da solo.',
   };
+}
+
+// ---------- risposte ----------
+export async function listComments(mediaId) {
+  const t = tokenOrThrow();
+  const out = [];
+  let url = `${GRAPH}/${v()}/${mediaId}/conversation?${new URLSearchParams({
+    fields: 'id,text,username,timestamp,hide_status,replied_to,is_reply_owned_by_me',
+    reverse: 'false', access_token: t.access_token,
+  })}`;
+  for (let page = 0; url && page < 10; page++) {
+    const j = await getJson(url);
+    for (const r of j.data || []) {
+      out.push({
+        id: r.id, text: r.text || '', username: r.username, timestamp: r.timestamp, like_count: 0,
+        hidden: ['HIDDEN', 'COVERED'].includes(r.hide_status),
+        parent_id: r.replied_to?.id && r.replied_to.id !== mediaId ? r.replied_to.id : null,
+        own: !!r.is_reply_owned_by_me,
+      });
+    }
+    url = j.paging?.next || null;
+  }
+  return { comments: out, me: (t.account_name || '').replace(/^@/, '') };
+}
+
+export async function replyComment(replyId, text) {
+  const t = tokenOrThrow();
+  const c = await post(`/${t.account_id}/threads`, { media_type: 'TEXT', text, reply_to_id: replyId }, t.access_token);
+  await waitReady(c.id, t.access_token, false);
+  return post(`/${t.account_id}/threads_publish`, { creation_id: c.id }, t.access_token);
+}
+
+export async function hideComment(replyId, hide = true) {
+  const t = tokenOrThrow();
+  return post(`/${replyId}/manage_reply`, { hide: hide ? 'true' : 'false' }, t.access_token);
 }

@@ -5,6 +5,7 @@ import * as DB from './db.js';
 import * as LI from './linkedin.js';
 import * as IG from './instagram.js';
 import * as TH from './threads.js';
+import * as E from './engage.js';
 import { HttpError, rid, nowIso, mimeFromExt, kindFromMime, extFromName, utcToLocal } from './util.js';
 
 export const BASE_URL = (process.env.BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
@@ -146,17 +147,8 @@ export async function publishPost(id) {
 export async function refreshMetrics(id) {
   const p = DB.getPost(id);
   if (!p) throw new HttpError(404, 'Post non trovato');
-  const metrics = { ...p.metrics };
-  if (p.results.instagram?.status === 'published') {
-    try { metrics.instagram = await IG.metrics(p.results.instagram.id); } catch (e) { metrics.instagram = { error: e.message }; }
-  }
-  if (p.results.threads?.status === 'published') {
-    try { metrics.threads = await TH.metrics(p.results.threads.id); } catch (e) { metrics.threads = { error: e.message }; }
-  }
-  if (p.results.linkedin?.status === 'published') {
-    metrics.linkedin = { note: 'LinkedIn non fornisce statistiche dei post personali tramite API standard.' };
-  }
-  return DB.updatePost(id, { metrics });
+  await E.tick({ force: true, postId: id });
+  return DB.getPost(id);
 }
 
 // ---------- media ----------
