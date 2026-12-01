@@ -271,7 +271,7 @@ async function route(req, res) {
     for (const x of data.posts) x.cover = x.cover ? S.mediaOut(DB.getMedia(x.cover)) : null;
     return send(res, 200, data);
   }
-  if (p === '/api/ai/test' && m === 'POST') return send(res, 200, await AI.testKey());
+  if (p === '/api/ai/test' && m === 'POST') return send(res, 200, await AI.testKey(S.mediaUrl));
   if (p === '/api/ai/defaults' && m === 'GET') return send(res, 200, { model: AI.DEFAULT_MODEL, tone: AI.DEFAULT_TONE });
   if (p === '/api/stats/refresh' && m === 'POST') return send(res, 200, await E.tick({ force: true }));
 

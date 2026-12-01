@@ -68,7 +68,7 @@ export function validate(p) {
 
 function cleanInput(input) {
   const out = {};
-  for (const k of ['title', 'series', 'notes', 'scheduled_at']) if (k in input) out[k] = input[k];
+  for (const k of ['title', 'series', 'notes', 'scheduled_at', 'slides_text']) if (k in input) out[k] = input[k];
   if ('channels' in input) out.channels = DB.normalizeChannels(input.channels);
   if ('status' in input) {
     if (!['draft', 'scheduled'].includes(input.status)) throw new HttpError(400, 'Stato ammesso: draft o scheduled');
@@ -95,7 +95,9 @@ export function editPost(id, input) {
   const next = { ...cur, ...patch };
   if (cur.status === 'published' && !('status' in input)) {
     // modifica di un post già pubblicato: solo metadati
-    return DB.updatePost(id, { title: next.title, series: next.series, notes: next.notes });
+    const meta = { title: next.title, series: next.series, notes: next.notes };
+    if ('slides_text' in patch) meta.slides_text = patch.slides_text;
+    return DB.updatePost(id, meta);
   }
   if (next.status === 'scheduled') {
     const issues = validate(next);
@@ -107,7 +109,7 @@ export function editPost(id, input) {
 export function duplicatePost(id) {
   const p = DB.getPost(id);
   if (!p) throw new HttpError(404, 'Post non trovato');
-  return DB.insertPost({ title: `${p.title || 'Post'} (copia)`, series: p.series, status: 'draft', scheduled_at: p.scheduled_at, channels: p.channels, notes: p.notes });
+  return DB.insertPost({ title: `${p.title || 'Post'} (copia)`, series: p.series, status: 'draft', scheduled_at: p.scheduled_at, channels: p.channels, notes: p.notes, slides_text: p.slides_text });
 }
 
 // ---------- pubblicazione ----------

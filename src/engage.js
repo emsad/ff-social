@@ -117,7 +117,7 @@ export async function tick({ force = false, postId = null } = {}) {
       }
     }
     if (summary.newComments) DB.log(null, null, 'info', `${summary.newComments} nuovi commenti`);
-    try { summary.ai = await AI.triage((id) => hide(id, true)); } catch (e) { summary.errors.push(`AI: ${e.message}`); }
+    try { summary.ai = await AI.triage((id) => hide(id, true), 25, (m) => `${(process.env.BASE_URL || '').replace(/\/$/, '')}/m/${m.id}.${m.ext}`); } catch (e) { summary.errors.push(`AI: ${e.message}`); }
   } finally {
     running = false;
   }

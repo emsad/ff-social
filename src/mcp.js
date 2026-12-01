@@ -29,6 +29,7 @@ const postProps = {
   instagram: channelSchema('Contenuto per Instagram'),
   threads: channelSchema('Contenuto per Threads (max 500 caratteri)'),
   note: { type: 'string', description: 'Note interne (fonte, idea, riferimento al piano editoriale)' },
+  testo_slide: { type: 'string', description: 'Testo di tutte le slide del carosello (una riga per slide: "1. TITOLO – sottotesto"). Serve all\'AI dei commenti come contesto. Passalo sempre per i caroselli.' },
 };
 
 const TOOLS = [
@@ -65,6 +66,7 @@ function toInternal(args, current) {
   if ('titolo' in args) out.title = args.titolo;
   if ('serie' in args) out.series = args.serie;
   if ('note' in args) out.notes = args.note;
+  if ('testo_slide' in args) out.slides_text = args.testo_slide;
   if ('data_ora' in args) out.scheduled_at = localToUtcIso(args.data_ora);
   if ('stato' in args) out.status = args.stato === 'bozza' ? 'draft' : 'scheduled';
   if ('linkedin' in args || 'instagram' in args || 'threads' in args) {

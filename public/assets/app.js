@@ -621,7 +621,7 @@ async function renderConnections() {
   if (!settings.ai_tone) api('/api/ai/defaults').then((d) => { const t = $('#aiTone'); if (t && !t.value) t.value = d.tone; });
   $('#aiTest').onclick = async (e) => {
     e.currentTarget.disabled = true; $('#aiOut').textContent = 'Provo…';
-    try { const r = await api('/api/ai/test', { method: 'POST' }); $('#aiOut').innerHTML = `<b>Azione:</b> ${esc(r.action)} · <b>Nota:</b> ${esc(r.note || '')}<br><b>Bozza:</b> ${esc(r.reply || '—')}`; }
+    try { const r = await api('/api/ai/test', { method: 'POST' }); $('#aiOut').innerHTML = `${r.post ? `<b>Post usato come contesto:</b> ${esc(r.post)}<br>` : ''}<b>Commento di prova:</b> «Ma questa cosa vale anche per le grafiche dei post social?»<br><b>Azione:</b> ${esc(r.action)} · <b>Nota:</b> ${esc(r.note || '')}<br><b>Bozza:</b> ${esc(r.reply || '—')}${r.slides ? `<details style='margin-top:6px'><summary>Testo delle slide letto</summary><pre style='white-space:pre-wrap'>${esc(r.slides)}</pre></details>` : ''}`; }
     catch (err) { $('#aiOut').textContent = err.message; }
     e.currentTarget.disabled = false;
   };
@@ -762,6 +762,7 @@ function renderEditor() {
           </div>
           <datalist id="seriesList">${[...new Set(S.posts.map((p) => p.series).filter(Boolean))].map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
           <label class="field"><span>Note</span><input type="text" id="edNotes" value="${esc(d.notes)}" placeholder="Fonte, idea, riferimento…"></label>
+          <label class="field"><span>Testo delle slide (contesto per l'AI dei commenti)</span><textarea id="edSlides" style="min-height:90px" placeholder="1. TITOLO – sottotesto&#10;2. …  (se lo lasci vuoto, l'AI legge le immagini da sola)">${esc(d.slides_text || '')}</textarea></label>
         </div>
 
         ${!isNew && Object.keys(d.results || {}).length ? resultsHtml(d) : ''}
@@ -822,6 +823,7 @@ function bindEditor(dr, locked) {
   $('#edTitle', dr).oninput = (e) => { d.title = e.target.value; mark(); };
   $('#edSeries', dr).oninput = (e) => { d.series = e.target.value; mark(); };
   $('#edNotes', dr).oninput = (e) => { d.notes = e.target.value; mark(); };
+  $('#edSlides', dr).oninput = (e) => { d.slides_text = e.target.value; mark(); };
   if (!locked) {
     $('#edDate', dr).onchange = (e) => { d.date = e.target.value; mark(); renderEditorKeep(); };
     $('#edTime', dr).onchange = (e) => { d.time = e.target.value; mark(); renderPreview(); };
@@ -905,8 +907,8 @@ function tryClose() {
 async function persist() {
   const d = ED.draft;
   const body = isLocked()
-    ? { title: d.title, series: d.series, notes: d.notes }
-    : { title: d.title, series: d.series, notes: d.notes, status: d.status, scheduled_at: localToIso(d.date, d.time), channels: d.channels };
+    ? { title: d.title, series: d.series, notes: d.notes, slides_text: d.slides_text || '' }
+    : { title: d.title, series: d.series, notes: d.notes, slides_text: d.slides_text || '', status: d.status, scheduled_at: localToIso(d.date, d.time), channels: d.channels };
   const p = d.id ? await api(`/api/posts/${d.id}`, { method: 'PUT', body: JSON.stringify(body) }) : await api('/api/posts', { method: 'POST', body: JSON.stringify(body) });
   ED.dirty = false;
   d.id = p.id;

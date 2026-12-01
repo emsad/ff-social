@@ -87,6 +87,10 @@ CREATE TABLE IF NOT EXISTS logs (
 );
 `);
 
+for (const col of ['slides_text TEXT', 'ai_context TEXT']) {
+  try { db.exec(`ALTER TABLE posts ADD COLUMN ${col}`); } catch { /* già presente */ }
+}
+
 // ---------- settings ----------
 export function getSetting(key, def = '') {
   const r = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
@@ -183,10 +187,10 @@ export function listPosts({ from, to, status, limit = 1000 } = {}) {
 
 export function insertPost(p) {
   const now = nowIso();
-  const r = db.prepare(`INSERT INTO posts(title, series, status, scheduled_at, channels, results, metrics, notes, created_at, updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?)`).run(
+  const r = db.prepare(`INSERT INTO posts(title, series, status, scheduled_at, channels, results, metrics, notes, created_at, updated_at, slides_text)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(
     p.title || '', p.series || '', p.status || 'draft', p.scheduled_at || null,
-    JSON.stringify(normalizeChannels(p.channels)), '{}', '{}', p.notes || '', now, now,
+    JSON.stringify(normalizeChannels(p.channels)), '{}', '{}', p.notes || '', now, now, p.slides_text || null,
   );
   return getPost(Number(r.lastInsertRowid));
 }
@@ -195,11 +199,12 @@ export function updatePost(id, patch) {
   const cur = getPost(id);
   if (!cur) return null;
   const next = { ...cur, ...patch };
-  db.prepare(`UPDATE posts SET title=?, series=?, status=?, scheduled_at=?, channels=?, results=?, metrics=?, notes=?, updated_at=?, published_at=? WHERE id=?`)
+  db.prepare(`UPDATE posts SET title=?, series=?, status=?, scheduled_at=?, channels=?, results=?, metrics=?, notes=?, updated_at=?, published_at=?, slides_text=?, ai_context=? WHERE id=?`)
     .run(
       next.title || '', next.series || '', next.status, next.scheduled_at || null,
       JSON.stringify(normalizeChannels(next.channels)), JSON.stringify(next.results || {}),
-      JSON.stringify(next.metrics || {}), next.notes || '', nowIso(), next.published_at || null, id,
+      JSON.stringify(next.metrics || {}), next.notes || '', nowIso(), next.published_at || null,
+      next.slides_text || null, 'slides_text' in patch ? null : (next.ai_context || null), id,
     );
   return getPost(id);
 }
