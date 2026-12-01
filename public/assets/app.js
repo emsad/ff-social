@@ -68,6 +68,7 @@ function toast(msg, kind = '') {
 
 async function loadAll() {
   const [posts, media, status] = await Promise.all([api('/api/posts'), api('/api/media'), api('/api/status')]);
+  if (S.status?.version && status.version && S.status.version !== status.version && !ED && !$('.modal')) { location.reload(); return; }
   S.posts = posts; S.media = media; S.status = status;
   renderNavDots(); renderBanner();
 }

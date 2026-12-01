@@ -19,6 +19,7 @@ const API_TOKEN = process.env.API_TOKEN || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || API_TOKEN || rid(32);
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
 const SESSION_DAYS = 30;
+const BOOT_ID = Date.now().toString(36);
 
 if (!ADMIN_PASSWORD || !API_TOKEN) console.warn('⚠️  ADMIN_PASSWORD o API_TOKEN non impostati.');
 
@@ -188,6 +189,7 @@ async function route(req, res) {
     return send(res, 200, {
       connections: S.connectionStatus(),
       comments: E.commentCounts(),
+      version: BOOT_ID,
       base_url: S.BASE_URL,
       mcp_url: `${S.BASE_URL}/mcp/${API_TOKEN}`,
       redirects: { linkedin: LI.redirectUri(S.BASE_URL), instagram: IG.redirectUri(S.BASE_URL), threads: TH.redirectUri(S.BASE_URL) },
