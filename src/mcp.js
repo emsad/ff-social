@@ -125,7 +125,7 @@ async function callTool(name, a = {}) {
       if (a.cerca) list = list.filter((m) => m.name.toLowerCase().includes(String(a.cerca).toLowerCase()));
       return list.slice(0, a.limite || 50);
     }
-    case 'aggiorna_metriche': return S.refreshMetrics(a.id).metrics;
+    case 'aggiorna_metriche': return (await S.refreshMetrics(a.id)).metrics;
     default: throw new HttpError(404, `Strumento sconosciuto: ${name}`);
   }
 }
@@ -146,7 +146,7 @@ async function handleOne(msg) {
       case 'tools/call': {
         try {
           const data = await callTool(params.name, params.arguments || {});
-          result = { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+          result = { content: [{ type: 'text', text: JSON.stringify(data ?? { ok: true }, null, 2) ?? 'ok' }] };
         } catch (e) {
           result = { content: [{ type: 'text', text: `Errore: ${e.message}` }], isError: true };
         }
