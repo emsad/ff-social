@@ -85,6 +85,14 @@ CREATE TABLE IF NOT EXISTS followers (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (date, channel)
 );
+CREATE TABLE IF NOT EXISTS reach_split (
+  date TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  followers INTEGER,
+  non_followers INTEGER,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (date, channel)
+);
 CREATE TABLE IF NOT EXISTS logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   post_id INTEGER,

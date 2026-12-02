@@ -139,7 +139,31 @@ export async function snapshotFollowers() {
       if (n != null) { saveFollowers(ch, n); out[ch] = n; }
     } catch (e) { out[ch] = `errore: ${e.message}`; }
   }
+  out.reach_split = await snapshotReachSplit().catch((e) => e.message);
   return out;
+}
+/** Instagram: raggiunti follower / non follower per giorno (ieri e oggi). */
+export async function snapshotReachSplit() {
+  if (!DB.getToken('instagram')) return null;
+  const out = {};
+  for (const back of [1, 0]) {
+    const day = ymdRome(new Date(Date.now() - back * 86400000));
+    const start = new Date(`${day}T00:00:00+01:00`).getTime() / 1000;
+    const end = Math.min(start + 86400, Math.floor(Date.now() / 1000) - 60);
+    try {
+      const s = await IG.reachSplit(start, end);
+      if (s.reach_followers != null || s.reach_non_followers != null) {
+        db.prepare('INSERT INTO reach_split (date, channel, followers, non_followers, updated_at) VALUES (?,?,?,?,?) ON CONFLICT(date, channel) DO UPDATE SET followers=excluded.followers, non_followers=excluded.non_followers, updated_at=excluded.updated_at')
+          .run(day, 'instagram', s.reach_followers ?? 0, s.reach_non_followers ?? 0, nowIso());
+      }
+      out[day] = s;
+    } catch (e) { out[day] = `errore: ${e.message}`; }
+  }
+  return out;
+}
+export function listReachSplit(days = 90) {
+  const since = ymdRome(new Date(Date.now() - days * 86400000));
+  return db.prepare('SELECT date, channel, followers, non_followers FROM reach_split WHERE date >= ? ORDER BY date').all(since);
 }
 export function listFollowers(days = 90) {
   const since = ymdRome(new Date(Date.now() - days * 86400000));
@@ -211,5 +235,6 @@ export function statsData(days = 30) {
     history,
     comments,
     followers: listFollowers(days + 1),
+    reach_split: listReachSplit(days + 1),
   };
 }

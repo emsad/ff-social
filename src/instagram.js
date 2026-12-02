@@ -152,6 +152,23 @@ export async function publish(post_, mediaUrl) {
   return { status: 'published', id: pub.id, url, at: nowIso() };
 }
 
+function splitOf(j) {
+  const res = j.data?.[0]?.total_value?.breakdowns?.[0]?.results || [];
+  const o = {};
+  for (const r of res) {
+    const k = String(r.dimension_values?.[0] || '').toUpperCase();
+    if (k === 'FOLLOWER') o.reach_followers = r.value;
+    if (k === 'NON_FOLLOWER') o.reach_non_followers = r.value;
+  }
+  return o;
+}
+/** Account: persone raggiunte in un giorno, divise tra follower e non follower. */
+export async function reachSplit(sinceSec, untilSec) {
+  const t = tokenOrThrow();
+  const j = await get(`/${t.account_id}/insights`, { metric: 'reach', period: 'day', breakdown: 'follow_type', metric_type: 'total_value', since: String(sinceSec), until: String(untilSec) }, t.access_token);
+  return splitOf(j);
+}
+
 export async function metrics(mediaId) {
   const t = tokenOrThrow();
   const sets = ['views,reach,likes,comments,shares,saved,total_interactions', 'reach,likes,comments,shares,saved', 'likes,comments'];
@@ -161,6 +178,7 @@ export async function metrics(mediaId) {
       const j = await get(`/${mediaId}/insights`, { metric }, t.access_token);
       const out = {};
       for (const d of j.data || []) out[d.name] = d.values?.[0]?.value ?? d.total_value?.value ?? null;
+      try { Object.assign(out, splitOf(await get(`/${mediaId}/insights`, { metric: 'reach', breakdown: 'follow_type', metric_type: 'total_value' }, t.access_token))); } catch { /* non disponibile per questo contenuto */ }
       return { ...out, updated_at: nowIso() };
     } catch (e) { lastErr = e; }
   }

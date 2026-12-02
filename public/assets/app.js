@@ -388,6 +388,13 @@ async function renderStats() {
       r.comments += (m.comments || 0) + (m.replies || 0); r.shares += (m.shares || 0) + (m.reposts || 0) + (m.quotes || 0) + (m.sends || 0); r.saved += (m.saved || 0) + (m.saves || 0); r.fol += m.followers_gained || 0;
     }
     r.er = r.views ? r.inter / r.views : 0;
+    // persone nuove: LinkedIn = impressioni fuori rete, Instagram = non follower raggiunti (se Meta lo fornisce)
+    r.newp = 0; r.newBase = 0; r.newCh = {};
+    const li = chs.includes('linkedin') && p.channels.linkedin?.metrics;
+    if (li && li.out_network_pct != null && li.impressions) { const n = Math.round(li.impressions * li.out_network_pct / 100); r.newCh.linkedin = n; r.newp += n; r.newBase += li.impressions; }
+    const ig = chs.includes('instagram') && p.channels.instagram?.metrics;
+    if (ig && ig.reach_non_followers != null) { r.newCh.instagram = ig.reach_non_followers; r.newp += ig.reach_non_followers; r.newBase += (ig.reach_non_followers + (ig.reach_followers || 0)); }
+    r.outPct = r.newBase ? r.newp / r.newBase : null;
     return r;
   });
   if (!rows.length && !d.followers.length && !liRem.length) {
@@ -396,6 +403,11 @@ async function renderStats() {
   }
   const T = rows.reduce((a, r) => ({ views: a.views + r.views, inter: a.inter + r.inter, comments: a.comments + r.comments, value: a.value + r.saved + r.shares }), { views: 0, inter: 0, comments: 0, value: 0 });
   const top = rows.slice().sort((a, b) => b.inter - a.inter);
+  const withNew = rows.filter((r) => r.outPct != null);
+  const NW = withNew.reduce((a, r) => ({ n: a.n + r.newp, b: a.b + r.newBase }), { n: 0, b: 0 });
+  const topNew = withNew.slice().sort((a, b) => b.newp - a.newp);
+  const igSplit = (d.reach_split || []).filter((x) => x.channel === 'instagram' && chs.includes('instagram'));
+  const IGS = igSplit.reduce((a, x) => ({ f: a.f + (x.followers || 0), n: a.n + (x.non_followers || 0) }), { f: 0, n: 0 });
   const bySeries = {};
   for (const r of rows) { const k = r.p.series || 'Senza serie'; (bySeries[k] ||= []).push(r); }
   const seriesArr = Object.entries(bySeries).map(([k, rs]) => ({ k, n: rs.length, avg: rs.reduce((s, r) => s + r.inter, 0) / rs.length, er: rs.reduce((s, r) => s + r.er, 0) / rs.length })).sort((a, b) => b.avg - a.avg);
@@ -412,6 +424,7 @@ async function renderStats() {
 
   $('#content').innerHTML = `
     ${liTodoHtml(d)}
+    ${newPeopleHtml(NW, withNew, topNew, IGS, igSplit, chs)}
     <div class="kpis">
       <div class="kpi"><span>👁 Visualizzazioni</span><b>${nf(T.views)}</b><small>${rows.length} post</small></div>
       <div class="kpi"><span>❤️ Interazioni</span><b>${nf(T.inter)}</b><small>like, commenti, condivisioni, salvataggi</small></div>
@@ -426,6 +439,8 @@ async function renderStats() {
     </div>` : ''}
     <div class="charts">
       <div class="chart-card wide"><h3>Crescita follower</h3><p>Nuovi follower dall'inizio del periodo · i triangoli segnano i post pubblicati${followersFormHtml()}</p><div class="chart-box"><canvas id="chFol"></canvas></div><div class="fol-kpis">${folKpis(d)}</div></div>
+      ${withNew.length ? '<div class="chart-card wide"><h3>🌍 Persone nuove per post</h3><p>Barre: persone fuori dalla tua rete raggiunte da ogni post · linea: % fuori rete (sopra il 50% il post sta allargando il pubblico)</p><div class="chart-box"><canvas id="chNew"></canvas></div></div>' : ''}
+      ${igSplit.some((x) => x.followers || x.non_followers) ? '<div class="chart-card wide"><h3>🌍 Instagram: chi raggiungi ogni giorno</h3><p>Persone raggiunte divise tra follower e non follower</p><div class="chart-box"><canvas id="chIgSplit"></canvas></div></div>' : ''}
       <div class="chart-card wide"><h3>Andamento nel tempo</h3><p>Visualizzazioni e interazioni cumulate di tutti i post del periodo</p><div class="chart-box"><canvas id="chTime"></canvas></div></div>
       ${rows.some((r) => r.p.channels.linkedin?.metrics?.manual) && chs.includes('linkedin') ? '<div class="chart-card wide"><h3>LinkedIn per post</h3><p>Impressioni, utenti raggiunti e follower acquisiti da ogni post</p><div class="chart-box"><canvas id="chLi"></canvas></div></div>' : ''}
       <div class="chart-card"><h3>Classifica post</h3><p>Interazioni per post, divise per canale</p><div class="chart-box tall"><canvas id="chTop"></canvas></div></div>
@@ -433,7 +448,7 @@ async function renderStats() {
       <div class="chart-card wide"><h3>Giorno della settimana</h3><p>Media interazioni dei post pubblicati in ciascun giorno</p><div class="chart-box"><canvas id="chDay"></canvas></div></div>
     </div>
     <h3 style="margin:8px 0 10px">Tutti i post</h3>
-    <table class="stats"><thead><tr><th></th><th data-sort="title">Post</th><th data-sort="date">Data</th><th class="num" data-sort="views">Visual.</th><th class="num" data-sort="likes">Like</th><th class="num" data-sort="comments">Commenti</th><th class="num" data-sort="shares">Condiv.</th><th class="num" data-sort="saved">Salvati</th><th class="num" data-sort="inter">Interaz.</th><th class="num" data-sort="fol" title="Follower acquisiti dal post (LinkedIn)">Follower +</th><th class="num" data-sort="er">Tasso</th><th>Link</th></tr></thead>
+    <table class="stats"><thead><tr><th></th><th data-sort="title">Post</th><th data-sort="date">Data</th><th class="num" data-sort="views">Visual.</th><th class="num" data-sort="likes">Like</th><th class="num" data-sort="comments">Commenti</th><th class="num" data-sort="shares">Condiv.</th><th class="num" data-sort="saved">Salvati</th><th class="num" data-sort="inter">Interaz.</th><th class="num" data-sort="newp" title="Persone fuori dalla tua rete raggiunte (LinkedIn: impressioni fuori rete · Instagram: non follower)">🌍 Fuori rete</th><th class="num" data-sort="fol" title="Follower acquisiti dal post (LinkedIn)">Follower +</th><th class="num" data-sort="er">Tasso</th><th>Link</th></tr></thead>
     <tbody id="statsBody"></tbody></table>`;
   const drawTable = () => {
     const k = S.statsSort;
@@ -442,7 +457,7 @@ async function renderStats() {
       <td><div class="tthumb" style="${r.p.cover?.kind === 'image' ? `background-image:url('${r.p.cover.url}')` : ''}"></div></td>
       <td><b>${esc(postTitleStats(r.p))}</b><br><span class="muted" style="font-size:12px">${esc(r.p.series || '')}</span></td>
       <td>${r.p.published_at ? fmt(isoToLocal(r.p.published_at).date, { day: 'numeric', month: 'short' }) : ''}</td>
-      <td class="num">${nf(r.views)}</td><td class="num">${nf(r.likes)}</td><td class="num">${nf(r.comments)}</td><td class="num">${nf(r.shares)}</td><td class="num">${nf(r.saved)}</td><td class="num"><b>${nf(r.inter)}</b></td><td class="num">${r.fol ? `+${nf(r.fol)}` : '–'}</td><td class="num">${r.views ? pct(r.er) : '–'}</td>
+      <td class="num">${nf(r.views)}</td><td class="num">${nf(r.likes)}</td><td class="num">${nf(r.comments)}</td><td class="num">${nf(r.shares)}</td><td class="num">${nf(r.saved)}</td><td class="num"><b>${nf(r.inter)}</b></td><td class="num">${r.outPct != null ? `<b class="${r.outPct >= 0.5 ? 'good' : r.outPct < 0.25 ? 'bad' : ''}">${pct(r.outPct)}</b><br><span class="muted" style="font-size:11.5px">${nf(r.newp)} persone</span>` : '–'}</td><td class="num">${r.fol ? `+${nf(r.fol)}` : '–'}</td><td class="num">${r.views ? pct(r.er) : '–'}</td>
       <td>${['linkedin', 'instagram', 'threads'].filter((c) => r.p.channels[c]?.url).map((c) => `<a href="${esc(r.p.channels[c].url)}" target="_blank" title="${CH_NAME[c]}" class="ch ch-${c}" onclick="event.stopPropagation()">${ICON[c]}</a>`).join(' ')}</td></tr>`).join('');
     $$('#statsBody tr').forEach((tr) => tr.onclick = () => { location.hash = `post/${tr.dataset.pid}`; });
   };
@@ -504,6 +519,27 @@ async function renderStats() {
       options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true }, y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, ticks: { precision: 0 } }, x: { grid: { display: false } } } },
     }));
   }
+  if ($('#chNew')) {
+    const nr = withNew.slice().sort((a, b) => (a.p.published_at || '').localeCompare(b.p.published_at || ''));
+    const nch = ['linkedin', 'instagram'].filter((c) => nr.some((r) => r.newCh[c] != null));
+    charts.push(new Chart($('#chNew'), {
+      data: { labels: nr.map((r) => postTitleStats(r.p).slice(0, 28)), datasets: [
+        ...nch.map((c) => ({ type: 'bar', label: `${CH_NAME[c]} · persone fuori rete`, data: nr.map((r) => r.newCh[c] || 0), backgroundColor: CH_COLOR[c], borderRadius: 6, stack: 'n', yAxisID: 'y' })),
+        { type: 'line', label: '% fuori rete', data: nr.map((r) => Math.round(r.outPct * 100)), borderColor: '#13A15B', backgroundColor: '#13A15B', yAxisID: 'y1', tension: .3 },
+      ] },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { y: { stacked: true, beginAtZero: true }, y1: { min: 0, max: 100, position: 'right', grid: { drawOnChartArea: false }, ticks: { callback: (v) => `${v}%` } }, x: { stacked: true, grid: { display: false } } } },
+    }));
+  }
+  if ($('#chIgSplit')) {
+    charts.push(new Chart($('#chIgSplit'), {
+      type: 'bar',
+      data: { labels: igSplit.map((x) => fmt(x.date, { day: 'numeric', month: 'short' })), datasets: [
+        { label: 'Non follower (persone nuove)', data: igSplit.map((x) => x.non_followers || 0), backgroundColor: '#13A15B', borderRadius: 4 },
+        { label: 'Follower', data: igSplit.map((x) => x.followers || 0), backgroundColor: '#D9D6CE', borderRadius: 4 },
+      ] },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { footer: (it) => { const x = igSplit[it[0].dataIndex]; const t = (x.followers || 0) + (x.non_followers || 0); return t ? `${Math.round((x.non_followers || 0) / t * 100)}% persone nuove` : ''; } } } }, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true } } },
+    }));
+  }
   const top10 = top.slice(0, 10);
   charts.push(new Chart($('#chTop'), {
     type: 'bar',
@@ -523,6 +559,19 @@ async function renderStats() {
     data: { labels: DAYS, datasets: [{ label: 'Media interazioni', data: wd.map((x) => (x.n ? Math.round(x.s / x.n) : 0)), backgroundColor: wd.map((x, i) => (i === bestDay.i && x.n ? '#13A15B' : '#D9D6CE')), borderRadius: 6 }] },
     options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { afterLabel: (c) => `${wd[c.dataIndex].n} post` } } }, scales: { y: { beginAtZero: true }, x: { grid: { display: false } } } },
   }));
+}
+function newPeopleHtml(NW, withNew, topNew, IGS, igSplit, chs) {
+  const igTot = IGS.f + IGS.n;
+  if (!withNew.length && !igTot) {
+    return chs.some((c) => c === 'linkedin' || c === 'instagram') ? `<div class="newp"><div class="newp-main"><span>🌍 Persone nuove raggiunte</span><b>–</b><small>Appena arrivano le statistiche (LinkedIn le legge l'estensione FF Radar) qui vedi quante persone fuori dalla tua rete stai raggiungendo.</small></div></div>` : '';
+  }
+  const p = NW.b ? NW.n / NW.b : null;
+  const verdict = p == null ? '' : p >= 0.5 ? 'Stai allargando il pubblico 👍' : p >= 0.25 ? 'Metà strada: serve più spinta fuori rete' : 'Stai parlando quasi solo alla tua rete';
+  return `<div class="newp">
+    <div class="newp-main"><span>🌍 Fuori dalla tua rete</span><b class="${p >= 0.5 ? 'good' : p < 0.25 ? 'bad' : ''}">${p != null ? pct(p) : '–'}</b><small>${p != null ? `${nf(NW.n)} persone nuove su ${nf(NW.b)} · ${verdict}` : ''}</small></div>
+    ${igTot ? `<div class="newp-main"><span>📸 Instagram · non follower</span><b class="${IGS.n / igTot >= 0.5 ? 'good' : IGS.n / igTot < 0.25 ? 'bad' : ''}">${pct(IGS.n / igTot)}</b><small>${nf(IGS.n)} persone nuove raggiunte nel periodo (somma giornaliera)</small></div>` : ''}
+    ${topNew.length ? `<div class="newp-list"><span>Post che portano più persone nuove</span>${topNew.slice(0, 5).map((r, i) => `<a href="#post/${r.p.id}"><i>${i + 1}</i><b>${esc(postTitleStats(r.p))}</b><em class="${r.outPct >= 0.5 ? 'good' : r.outPct < 0.25 ? 'bad' : ''}">${pct(r.outPct)}</em><small>${nf(r.newp)}</small></a>`).join('')}</div>` : ''}
+  </div>`;
 }
 function postTitleStats(p) { return p.title || `Post #${p.id}`; }
 function folKpis(d) {
