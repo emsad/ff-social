@@ -40,7 +40,7 @@ export const DEFAULT_CATEGORIES = [
 ];
 export const DEFAULT_RULES = {
   min_followers: 1000, max_followers: 50000, accept_unknown_followers: true,
-  max_age_hours: 24, min_reactions: 10, max_comments: 60,
+  max_age_hours: 24, min_reactions: 8, max_comments: 60,
   daily_limit: 8, min_gap_min: 4, max_gap_min: 9, hour_from: 8, hour_to: 20,
   skip_same_author_days: 14,
 };
@@ -100,7 +100,7 @@ function passes(c, rules) {
   if (c.age_hours != null && c.age_hours > rules.max_age_hours) return 'post vecchio';
   if ((c.reactions ?? 0) < rules.min_reactions) return 'poche reazioni';
   if ((c.comments ?? 0) > rules.max_comments) return 'troppi commenti';
-  if (/\b(cerchiamo|stiamo cercando|assumiamo|offerta di lavoro|posizione aperta|condoglianze|lutto|riposa in pace)\b/i.test(c.text)) return 'tema escluso';
+  if (/(cerchiamo|stiamo cercando|assum(iamo|endo|e)\b|#assum|#hiring|we.?re hiring|offerta di lavoro|posizione aperta|cerco candidat|ricerca in corso|alla ricerca di (figure|un|una|personale)|invia(te)? il (tuo )?cv|candidatur|condoglianze|lutto|riposa in pace|webinar gratuito|iscriviti|link in bio)/i.test(c.text)) return 'tema escluso';
   return null;
 }
 
