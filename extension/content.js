@@ -41,39 +41,73 @@
     ed.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  // icone SVG costruite nodo per nodo: con Trusted Types anche DOMParser viene svuotato
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = (paths, filled) => {
+    const s = document.createElementNS(NS, 'svg');
+    s.setAttribute('viewBox', '0 0 24 24');
+    if (filled) s.setAttribute('fill', 'currentColor');
+    else { s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); }
+    for (const d of paths) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); s.append(p); }
+    return s;
+  };
+  const SPARK = ['M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9z', 'M19 14l.9 2.6 2.6.9-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9z'];
+  const PEN = ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'];
+  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+
   function bar(ed) {
-    // niente innerHTML: LinkedIn usa Trusted Types e ripulisce l'HTML inserito
-    const mk = (tag, props = {}) => Object.assign(document.createElement(tag), props);
-    const el = mk('div', { className: 'ffr-bar' });
-    for (const [k, l] of TONES) { const b = mk('button', { type: 'button', className: `ffr-chip${k ? '' : ' ffr-main'}`, textContent: l }); b.dataset.tone = k; el.append(b); }
-    el.append(mk('input', { className: 'ffr-instr', type: 'text', placeholder: 'Istruzione (facoltativa): es. più corto, cita il punto 2…' }));
-    el.append(mk('span', { className: 'ffr-msg' }));
-    el.addEventListener('click', async (e) => {
-      const b = e.target.closest('.ffr-chip');
-      if (!b) return;
-      e.preventDefault(); e.stopPropagation();
+    const el = mk('div', 'ffr-bar');
+    const top = mk('div', 'ffr-top');
+    const main = mk('button', 'ffr-main'); main.type = 'button'; main.dataset.tone = '';
+    main.append(svg(SPARK, true), mk('span', '', 'Genera commento'));
+    const pen = mk('button', 'ffr-icon'); pen.type = 'button'; pen.title = 'Dai un\'istruzione (es. più corto, cita il punto 2)';
+    pen.append(svg(PEN), mk('span', '', 'Istruzione'));
+    top.append(main, pen);
+    const tones = mk('div', 'ffr-tones');
+    tones.append(mk('span', 'ffr-label', 'Tono'));
+    for (const [k, l] of TONES.slice(1)) { const b = mk('button', 'ffr-chip', l); b.type = 'button'; b.dataset.tone = k; b.title = `Rigenera con tono ${l.toLowerCase()}`; tones.append(b); }
+    const iw = mk('div', 'ffr-instr-wrap');
+    const input = mk('input'); input.type = 'text'; input.placeholder = 'Istruzione: es. più corto, cita il punto 2, chiudi con una domanda…';
+    iw.append(input, mk('kbd', '', '↵ Invio'));
+    const msg = mk('div', 'ffr-msg');
+    el.append(top, tones, iw, msg);
+
+    pen.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); iw.classList.toggle('ffr-open'); pen.classList.toggle('ffr-on'); if (iw.classList.contains('ffr-open')) input.focus(); });
+    const say = (t, err) => { msg.textContent = t; msg.className = `ffr-msg ffr-show${err ? ' ffr-err' : ''}`; };
+
+    async function run(b) {
       const li = postOf(ed);
-      const msg = el.querySelector('.ffr-msg');
-      if (!li) { msg.textContent = 'Post non trovato'; return; }
-      el.querySelectorAll('.ffr-chip').forEach((x) => { x.disabled = true; });
-      const label = b.textContent; b.textContent = '…';
-      msg.textContent = '';
+      if (!li) return say('Non trovo il post da commentare', true);
+      const all = el.querySelectorAll('button');
+      all.forEach((x) => { x.disabled = true; });
+      const keep = [...b.childNodes];
+      const spin = mk('span', 'ffr-spin');
+      if (b === main) { b.replaceChildren(spin, mk('span', '', 'Scrivo…')); } else { b.replaceChildren(spin); }
+      say('');
+      msg.className = 'ffr-msg';
       try {
         const post = await readPost(li);
         if (!post.text) throw new Error('Testo del post non trovato');
         const previous = ed.innerText.trim();
-        const r = await (window.__ffrSend || chrome.runtime.sendMessage)({ type: 'compose', payload: { ...post, tone: b.dataset.tone, instruction: el.querySelector('.ffr-instr').value, previous } });
+        const r = await (window.__ffrSend || chrome.runtime.sendMessage)({ type: 'compose', payload: { ...post, tone: b.dataset.tone, instruction: input.value, previous } });
         if (!r || r.error) throw new Error(r?.error || 'Nessuna risposta: ricarica la pagina');
         setText(ed, r.comment);
-        msg.textContent = 'Controlla e premi Commenta ✓';
+        el.querySelectorAll('.ffr-chip').forEach((x) => x.classList.toggle('ffr-on', x === b));
+        say('Rileggilo e premi Commenta quando ti convince');
       } catch (err) {
-        msg.textContent = `⚠️ ${err.message}`;
+        say(err.message, true);
       } finally {
-        b.textContent = label;
-        el.querySelectorAll('.ffr-chip').forEach((x) => { x.disabled = false; });
+        b.replaceChildren(...keep);
+        all.forEach((x) => { x.disabled = false; });
       }
+    }
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('.ffr-main, .ffr-chip');
+      if (!b || !el.contains(b)) return;
+      e.preventDefault(); e.stopPropagation();
+      run(b);
     });
-    el.querySelector('.ffr-instr').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); el.querySelector('.ffr-main').click(); } });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); run(main); } });
     return el;
   }
 
@@ -84,10 +118,15 @@
       if (!/comment|rispost|reply/i.test(label)) continue;
       const old = bars.get(ed);
       if (old && old.isConnected) continue;
-      // la riga del commento è il primo contenitore che ha anche il pulsante emoji: la barra va subito sotto
+      // la barra va subito sotto il riquadro arrotondato del commento (fuori dal box)
       let row = ed;
       while (row && row !== document.body && !row.querySelector('button[aria-label*="emoji" i]')) row = row.parentElement;
-      if (!row || row === document.body) row = ed.closest('[data-testid="ui-core-tiptap-text-editor-wrapper"]') || ed.parentElement;
+      let box = row;
+      for (let e = row, i = 0; e && i < 4; e = e.parentElement, i++) {
+        const cs = getComputedStyle(e);
+        if (parseFloat(cs.borderTopWidth) >= 1 && parseFloat(cs.borderTopLeftRadius) >= 12) { box = e; break; }
+      }
+      row = box && box !== document.body ? box : (ed.closest('[data-testid="ui-core-tiptap-text-editor-wrapper"]') || ed.parentElement);
       const b = old || bar(ed);
       row.insertAdjacentElement('afterend', b);
       bars.set(ed, b);

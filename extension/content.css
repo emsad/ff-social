@@ -1,8 +1,30 @@
-.ffr-bar { display: flex !important; flex-wrap: wrap; gap: 5px; align-items: center; margin: 4px 0 8px; width: 100%; font-family: -apple-system, system-ui, sans-serif; }
-.ffr-bar .ffr-chip { border: 1px solid #c7ccd1 !important; background: #fff !important; color: #1d2226 !important; border-radius: 14px !important; padding: 3px 10px !important; font-size: 12px !important; font-weight: 600 !important; line-height: 1.5 !important; min-height: 0 !important; cursor: pointer; }
-.ffr-bar .ffr-chip:hover { border-color: #0A66C2 !important; color: #0A66C2 !important; }
-.ffr-bar .ffr-chip.ffr-main { background: #0A66C2 !important; border-color: #0A66C2 !important; color: #fff !important; }
-.ffr-bar .ffr-chip:disabled { opacity: .55; cursor: wait; }
-.ffr-bar .ffr-instr { flex: 1 1 180px; min-width: 140px; border: 1px solid #c7ccd1 !important; border-radius: 14px !important; padding: 3px 10px !important; font-size: 12px !important; height: auto !important; background: #fff !important; }
-.ffr-bar .ffr-msg { font-size: 12px; color: #56687a; width: 100%; }
-.ffr-bar .ffr-msg:empty { display: none; }
+/* FF Radar – barra "Genera commento" sotto il box del commento */
+.ffr-bar { all: initial; box-sizing: border-box; display: flex !important; flex-direction: column; gap: 8px; width: 100%; margin: 8px 0 6px; padding: 8px; background: #f7f6f3; border: 1px solid rgba(0,0,0,.07); border-radius: 16px; font: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: #1d2226; }
+.ffr-bar * { box-sizing: border-box; font-family: inherit; }
+.ffr-bar .ffr-top, .ffr-bar .ffr-tones { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.ffr-bar button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; border-radius: 999px; font: 500 12.5px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; transition: background .15s, color .15s, box-shadow .15s, transform .1s; }
+.ffr-bar button:active { transform: scale(.97); }
+.ffr-bar button:disabled { opacity: .55; cursor: progress; }
+.ffr-bar .ffr-main { padding: 7px 14px 7px 11px; background: linear-gradient(135deg, #17171c, #3b3b47); color: #fff; font-weight: 600; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.14); }
+.ffr-bar .ffr-main:hover { box-shadow: 0 4px 12px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.14); }
+.ffr-bar .ffr-main svg { width: 14px; height: 14px; }
+.ffr-bar .ffr-note { margin-left: auto; font-size: 11.5px; color: #8a8f94; padding-right: 4px; }
+.ffr-bar .ffr-label { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #9aa0a6; padding: 0 4px 0 6px; }
+.ffr-bar .ffr-chip { padding: 4px 8px; color: #4a5561; font-size: 12px; }
+.ffr-bar .ffr-chip:hover { background: #fff; color: #1d2226; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.ffr-bar .ffr-chip.ffr-on { background: #fff; color: #0a66c2; box-shadow: 0 1px 3px rgba(0,0,0,.1), inset 0 0 0 1px rgba(10,102,194,.25); }
+.ffr-bar .ffr-icon { margin-left: auto; padding: 5px 10px 5px 8px; color: #4a5561; }
+.ffr-bar .ffr-icon:hover, .ffr-bar .ffr-icon.ffr-on { background: #fff; color: #1d2226; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.ffr-bar .ffr-icon svg { width: 14px; height: 14px; }
+.ffr-bar .ffr-instr-wrap { display: none; align-items: center; gap: 8px; padding: 3px 4px 3px 14px; background: #fff; border: 1px solid rgba(0,0,0,.12); border-radius: 999px; }
+.ffr-bar .ffr-instr-wrap.ffr-open { display: flex; }
+.ffr-bar .ffr-instr-wrap:focus-within { border-color: #0a66c2; box-shadow: 0 0 0 3px rgba(10,102,194,.12); }
+.ffr-bar .ffr-instr-wrap input { all: unset; flex: 1; min-width: 0; font: 400 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: #1d2226; padding: 6px 0; }
+.ffr-bar .ffr-instr-wrap input::placeholder { color: #9aa0a6; }
+.ffr-bar .ffr-instr-wrap kbd { font: 500 11px/1 -apple-system, system-ui, sans-serif; color: #8a8f94; background: #f3f2ef; border-radius: 6px; padding: 4px 7px; }
+.ffr-bar .ffr-msg { display: none; font-size: 12px; color: #4a5561; padding: 0 6px; }
+.ffr-bar .ffr-msg.ffr-show { display: block; }
+.ffr-bar .ffr-msg.ffr-err { color: #b24020; }
+.ffr-bar .ffr-spin { width: 12px; height: 12px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: ffr-rot .7s linear infinite; }
+.ffr-bar .ffr-chip .ffr-spin { border-color: rgba(10,102,194,.25); border-top-color: #0a66c2; }
+@keyframes ffr-rot { to { transform: rotate(360deg); } }
