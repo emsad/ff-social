@@ -171,6 +171,8 @@ export async function draftOne(id, tone) {
 }
 
 /** Commento al volo per un post che sto guardando nel feed (estensione → pulsante sotto il post). */
+const BANNED = /\b(mi colpisce|ti dico la verità|come hai detto|parli di|hai ragione quando|grazie per aver condiviso|che ne pensi|mi interessa capire|davvero interessante|spunto prezioso|fa riflettere|assolutamente|in un mondo in cui)/i;
+
 export async function compose({ text, author = '', headline = '', tone = '', instruction = '', previous = '' }) {
   if (!String(text || '').trim()) throw new HttpError(400, 'Testo del post mancante');
   const cfg = AI.config();
@@ -181,8 +183,15 @@ export async function compose({ text, author = '', headline = '', tone = '', ins
   const prev = String(previous || '').trim() ? `\n\nVERSIONE PRECEDENTE (scrivine una diversa${instr ? ", seguendo l'istruzione" : ''}):\n${String(previous).slice(0, 1200)}` : '';
   const sys = `Scrivi il commento a un post LinkedIn.\n\nSTILE E REGOLE:\n${style}${toneTxt}\n\n${NO_AI}${instr}\n\nRispondi SOLO con JSON: {"comment":"…"}.`;
   const user = `Autore: ${author}${headline ? ` (${headline})` : ''}\n\nPOST:\n<<<\n${String(text).slice(0, 4000)}\n>>>${prev}`;
-  const r = await AI.complete({ ...cfg, temperature: 0.9 }, sys, user);
-  const comment = String(r.comment || '').trim().replace(/\s*[—–]\s*/g, ', ').slice(0, 1200);
+  // i modelli piccoli ignorano spesso i divieti: controllo e, se serve, rigenero (max 2 volte)
+  let comment = '';
+  for (let i = 0; i < 3; i++) {
+    const r = await AI.complete({ ...cfg, temperature: 0.9 }, sys, user + (i ? `\n\nATTENZIONE: la versione precedente usava frasi vietate (${BANNED.exec(comment)?.[0]}). Riscrivila senza.` : ''));
+    comment = String(r.comment || '').trim().replace(/\s*[—–]\s*/g, ', ').slice(0, 1200);
+    BANNED.lastIndex = 0;
+    if (!BANNED.test(comment)) break;
+    BANNED.lastIndex = 0;
+  }
   if (!comment) throw new HttpError(502, "L'AI non ha restituito un commento, riprova");
   DB.log(null, 'linkedin', 'info', `Radar: commento generato nel feed per ${author || 'un post'}`);
   return { comment };
