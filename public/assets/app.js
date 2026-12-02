@@ -568,8 +568,9 @@ function newPeopleHtml(NW, withNew, topNew, IGS, igSplit, chs) {
   const p = NW.b ? NW.n / NW.b : null;
   const verdict = p == null ? '' : p >= 0.5 ? 'Stai allargando il pubblico 👍' : p >= 0.25 ? 'Metà strada: serve più spinta fuori rete' : 'Stai parlando quasi solo alla tua rete';
   return `<div class="newp">
-    <div class="newp-main"><span>🌍 Fuori dalla tua rete</span><b class="${p >= 0.5 ? 'good' : p < 0.25 ? 'bad' : ''}">${p != null ? pct(p) : '–'}</b><small>${p != null ? `${nf(NW.n)} persone nuove su ${nf(NW.b)} · ${verdict}` : ''}</small></div>
+    <div class="newp-main"><span>🌍 LinkedIn · fuori dalla tua rete</span><b class="${p >= 0.5 ? 'good' : p < 0.25 ? 'bad' : ''}">${p != null ? pct(p) : '–'}</b><small>${p != null ? `${nf(NW.n)} persone nuove su ${nf(NW.b)} · ${verdict}` : ''}</small></div>
     ${igTot ? `<div class="newp-main"><span>📸 Instagram · non follower</span><b class="${IGS.n / igTot >= 0.5 ? 'good' : IGS.n / igTot < 0.25 ? 'bad' : ''}">${pct(IGS.n / igTot)}</b><small>${nf(IGS.n)} persone nuove raggiunte nel periodo (somma giornaliera)</small></div>` : ''}
+    ${chs.includes('threads') ? '<div class="newp-main off"><span>🧵 Threads · non follower</span><b>n.d.</b><small>Threads non fornisce questo dato: per le persone nuove guarda visualizzazioni e follower acquisiti.</small></div>' : ''}
     ${topNew.length ? `<div class="newp-list"><span>Post che portano più persone nuove</span>${topNew.slice(0, 5).map((r, i) => `<a href="#post/${r.p.id}"><i>${i + 1}</i><b>${esc(postTitleStats(r.p))}</b><em class="${r.outPct >= 0.5 ? 'good' : r.outPct < 0.25 ? 'bad' : ''}">${pct(r.outPct)}</em><small>${nf(r.newp)}</small></a>`).join('')}</div>` : ''}
   </div>`;
 }
@@ -859,6 +860,8 @@ async function renderConnections() {
     const R = c.rules; const f = (k, l, w = 90) => `<label><span>${l}</span><input type="number" data-rr="${k}" value="${R[k]}" style="width:${w}px"></label>`;
     $('#radarRules').innerHTML = `<b>2. Regole di sicurezza e filtri</b><div class="li-form">${f('min_followers', 'Follower min', 100)}${f('max_followers', 'Follower max', 100)}${f('max_age_hours', 'Età max (h)')}${f('min_reactions', 'Reazioni min')}${f('max_comments', 'Commenti max')}${f('daily_limit', 'Commenti/giorno')}${f('min_gap_min', 'Pausa min (min)')}${f('max_gap_min', 'Pausa max (min)')}${f('hour_from', 'Dalle ore')}${f('hour_to', 'Alle ore')}</div>`;
   });
+  $('#content').insertAdjacentHTML('beforeend', '<button class="btn mobile-only" id="logoutM" style="margin-top:16px;width:100%">Esci dall\'app</button>');
+  $('#logoutM').onclick = async () => { await fetch('/logout'); location.reload(); };
   $('#radarSave').onclick = async () => {
     const categories = $('#radarCats').value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [n, k = ''] = l.split(':'); return { name: n.trim(), keywords: k.split(',').map((x) => x.trim()).filter(Boolean) }; }).filter((c) => c.keywords.length);
     const rules = {}; $$('[data-rr]').forEach((i) => { rules[i.dataset.rr] = Number(i.value); });

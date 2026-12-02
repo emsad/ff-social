@@ -155,6 +155,7 @@ async function route(req, res) {
 
   if (m === 'GET' && (p === '/' || p === '/index.html')) return serveStatic(res, authed ? 'index.html' : 'login.html');
   if (m === 'GET' && /^\/(assets)\//.test(p)) return serveStatic(res, p.slice(1));
+  if (m === 'GET' && p === '/manifest.webmanifest') return serveStatic(res, 'manifest.webmanifest');
   if (m === 'GET' && p === '/favicon.svg') return serveStatic(res, 'assets/favicon.svg');
 
   // OAuth
