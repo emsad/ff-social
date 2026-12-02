@@ -102,7 +102,7 @@ const pill = (st) => `<span class="pill st-${st}">${ST_LABEL[st] || st}</span>`;
 
 // ---------------- nav ----------------
 function renderNavDots() {
-  const todo = S.status?.comments?.todo || 0;
+  const todo = (S.status?.comments?.todo || 0) + (S.status?.li_radar?.ready || 0);
   const nb = $('#navComments'); if (nb) { nb.textContent = todo; nb.classList.toggle('hidden', !todo); }
   const ns = $('#navStats'); const lt = S.status?.linkedin_todo || 0; if (ns) { ns.textContent = lt; ns.classList.toggle('hidden', !lt); ns.title = 'Statistiche LinkedIn da aggiornare'; }
   const c = S.status?.connections || {};
@@ -603,10 +603,18 @@ function timeAgo(iso) {
   if (s < 86400) return `${Math.round(s / 3600)} h fa`;
   return `${Math.round(s / 86400)} g fa`;
 }
+S.cmTab = S.cmTab || 'social';
+function cmTabs() {
+  const li = S.status?.li_radar?.ready || 0;
+  return `<div class="seg"><button data-ct="social" class="${S.cmTab === 'social' ? 'on' : ''}">Instagram e Threads</button><button data-ct="linkedin" class="${S.cmTab === 'linkedin' ? 'on' : ''}">LinkedIn · da commentare${li ? ` (${li})` : ''}</button></div>`;
+}
+function bindCmTabs() { $$('[data-ct]').forEach((b) => b.onclick = () => { S.cmTab = b.dataset.ct; renderComments(); }); }
 async function renderComments() {
-  $('#topbar').innerHTML = `<h1>Commenti</h1><div class="spacer"></div>
+  if (S.cmTab === 'linkedin') return renderLiRadar();
+  $('#topbar').innerHTML = `<h1>Commenti</h1>${cmTabs()}<div class="spacer"></div>
     <div class="seg">${[['todo', 'Da gestire'], ['replied', 'Risposti'], ['hidden', 'Nascosti'], ['ignored', 'Ignorati'], ['', 'Tutti']].map(([k, l]) => `<button data-cf="${k}" class="${S.cmFilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <button class="btn" id="cmSync">↻ Sincronizza</button>`;
+  bindCmTabs();
   $$('[data-cf]').forEach((b) => b.onclick = () => { S.cmFilter = b.dataset.cf; renderComments(); });
   $('#cmSync').onclick = async (e) => { e.currentTarget.disabled = true; e.currentTarget.textContent = 'Sincronizzo…'; try { const r = await api('/api/comments/sync', { method: 'POST' }); toast(`${r.newComments || 0} nuovi commenti`, 'ok'); } catch (err) { toast(err.message, 'err'); } renderComments(); };
   const d = await api(`/api/comments${S.cmFilter ? `?status=${S.cmFilter}` : ''}`);
@@ -655,6 +663,66 @@ async function renderComments() {
   });
 }
 
+// ---------------- radar LinkedIn ----------------
+S.liFilter = S.liFilter || 'todo';
+const LI_ST = { new: ['Bozza in preparazione', 'draft'], ready: ['Da approvare', 'scheduled'], queued: ['In coda', 'publishing'], posting: ['In pubblicazione', 'publishing'], posted: ['Pubblicato', 'published'], error: ['Errore', 'failed'], skipped: ['Scartato', 'draft'] };
+async function renderLiRadar() {
+  $('#topbar').innerHTML = `<h1>Commenti</h1>${cmTabs()}<div class="spacer"></div>
+    <div class="seg">${[['todo', 'Da fare'], ['queued', 'In coda'], ['posted', 'Pubblicati'], ['error', 'Errori'], ['skipped', 'Scartati']].map(([k, l]) => `<button data-lf="${k}" class="${S.liFilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  bindCmTabs();
+  $$('[data-lf]').forEach((b) => b.onclick = () => { S.liFilter = b.dataset.lf; renderLiRadar(); });
+  const d = await api(`/api/li/targets?status=${S.liFilter}&days=${S.liFilter === 'posted' ? 30 : 3}`);
+  const st = d.stats;
+  const head = `<div class="li-head"><div><b>${st.posted_today}/${st.daily_limit}</b> commenti pubblicati oggi · <b>${st.ready || 0}</b> da approvare · <b>${(st.queued || 0) + (st.posting || 0)}</b> in coda</div>
+    <span class="muted">I post li trova l'estensione <b>FF Radar</b> (icona in Chrome → "Trova post adesso"). Quando premi "Pubblica", il commento esce da solo entro pochi minuti, rispettando pause e limiti di sicurezza.</span></div>`;
+  if (!d.targets.length) {
+    $('#content').innerHTML = head + `<div class="empty"><b>${S.liFilter === 'todo' ? 'Nessun post da commentare' : 'Niente qui'}</b>${S.liFilter === 'todo' ? 'Apri l\'estensione FF Radar in Chrome e clicca "Trova post adesso". Se non l\'hai ancora installata: Connessioni → Radar LinkedIn.' : ''}</div>`;
+    return;
+  }
+  const byDay = {};
+  for (const t of d.targets) (byDay[isoToLocal(t.found_at).date] ||= []).push(t);
+  $('#content').innerHTML = head + Object.entries(byDay).map(([day, ts]) => `<h3 class="li-day">${day === todayYmd() ? 'Oggi' : fmt(day, { weekday: 'long', day: 'numeric', month: 'long' })} · ${ts.length} post</h3>
+    <div class="li-cards">${ts.map(liCard).join('')}</div>`).join('');
+  $$('.li-card [data-more]').forEach((b) => b.onclick = () => { b.closest('.li-post').classList.add('open'); b.remove(); });
+  $$('.li-card [data-la]').forEach((b) => b.onclick = async () => {
+    const card = b.closest('.li-card'); const id = card.dataset.tid; const act = b.dataset.la; const ta = $('textarea', card);
+    b.disabled = true;
+    try {
+      if (ta && ['queue', 'save'].includes(act)) await api(`/api/li/targets/${id}`, { method: 'PUT', body: JSON.stringify({ draft: ta.value }) });
+      if (act === 'queue') { await api(`/api/li/targets/${id}/queue`, { method: 'POST' }); toast('In coda: l\'estensione lo pubblica entro pochi minuti', 'ok'); }
+      if (act === 'save') toast('Commento salvato');
+      if (act === 'regen') { await api(`/api/li/targets/${id}/regenerate`, { method: 'POST' }); toast('Nuova bozza pronta'); }
+      if (act === 'skip') await api(`/api/li/targets/${id}/skip`, { method: 'POST' });
+      if (act === 'restore') await api(`/api/li/targets/${id}/restore`, { method: 'POST' });
+      S.status = await api('/api/status'); renderNavDots(); renderLiRadar();
+    } catch (err) { toast(err.message, 'err'); b.disabled = false; }
+  });
+}
+function liCard(t) {
+  const [lab, stc] = LI_ST[t.status] || [t.status, 'draft'];
+  const editable = ['new', 'ready', 'error'].includes(t.status);
+  return `<div class="li-card st-${t.status}" data-tid="${t.id}">
+    <div class="li-card-head">
+      <div class="avatar" style="background:#0A66C2">${esc((t.author || '?')[0])}</div>
+      <div style="min-width:0;flex:1"><a href="${esc(t.author_url || '#')}" target="_blank"><b>${esc(t.author)}</b></a>
+        <div class="li-meta">${t.followers != null ? `👥 ${nf(t.followers)} follower` : '👥 follower n.d.'} · ❤️ ${nf(t.reactions)} · 💬 ${nf(t.comments)}${t.age_hours != null ? ` · ⏱ ${t.age_hours < 1 ? Math.round(t.age_hours * 60) + ' min' : Math.round(t.age_hours) + ' h'}` : ''}</div></div>
+      ${pill(stc).replace(/>[^<]*<\/span>$/, `>${lab}</span>`)}
+    </div>
+    ${t.category ? `<span class="li-cat">${esc(t.category)}</span>` : ''}
+    <div class="li-post">${esc(t.text)}</div>${t.text.length > 320 ? '<button class="btn btn-sm btn-ghost" data-more>Mostra tutto il post</button>' : ''}
+    <div class="li-my"><span>Il mio commento</span>
+      ${t.draft_note ? `<div class="draft-note">${esc(t.draft_note)}</div>` : ''}
+      ${editable ? `<textarea>${esc(t.draft || '')}</textarea>` : `<div class="sent">${esc(t.draft || '—')}</div>`}
+      ${t.error ? `<p class="helper" style="color:var(--st-failed)">⚠️ ${esc(t.error)}</p>` : ''}
+    </div>
+    <div class="actions">
+      ${editable && t.draft ? `<button class="btn btn-sm btn-primary" data-la="queue">${ICON.send} Pubblica su LinkedIn</button>` : ''}
+      ${editable ? `<button class="btn btn-sm" data-la="regen">↻ Rigenera</button><button class="btn btn-sm btn-ghost" data-la="save">Salva</button><button class="btn btn-sm btn-ghost btn-danger" data-la="skip">Scarta</button>` : ''}
+      ${t.status === 'skipped' ? '<button class="btn btn-sm" data-la="restore">Ripristina</button>' : ''}
+      <a class="btn btn-sm btn-ghost" href="${esc(t.url)}" target="_blank" style="margin-left:auto">Apri ↗</a>
+    </div></div>`;
+}
+
 // ---------------- connessioni ----------------
 const CRED = {
   linkedin: { id: 'linkedin_client_id', secret: 'linkedin_client_secret', idL: 'Client ID', secretL: 'Client Secret', where: 'LinkedIn Developers → la tua app → Auth', url: 'https://www.linkedin.com/developers/apps' },
@@ -692,7 +760,7 @@ async function renderConnections() {
       </details>
     </div>`;
   };
-  $('#content').innerHTML = `<div class="conn-grid">${CH.map(card).join('')}
+  $('#content').innerHTML = `<div class="conn-grid">${['linkedin', 'instagram', 'threads'].map(card).join('')}
     <div class="card"><h2>🤖 Collegamento con Claude (MCP)</h2>
       <p class="sub">Aggiungi questo indirizzo in Claude → Impostazioni → Connettori → Aggiungi connettore personalizzato. È una chiave: non condividerla.</p>
       <div class="copy"><input type="text" readonly value="${esc(status.mcp_url)}" id="mcpUrl"><button class="btn btn-sm" data-copy="${esc(status.mcp_url)}">${ICON.copy}</button></div>
@@ -702,6 +770,16 @@ async function renderConnections() {
       <div class="row2"><label class="field"><span>Versione API LinkedIn</span><input type="text" data-set="linkedin_version" value="${esc(settings.linkedin_version || '')}" placeholder="202605"></label>
       <label class="field"><span>Versione API Instagram</span><input type="text" data-set="instagram_version" value="${esc(settings.instagram_version || '')}" placeholder="v23.0"></label></div>
       <button class="btn btn-sm" data-save="adv">Salva</button>
+    </div>
+    <div class="card" style="grid-column:1/-1" id="radarCard"><h2>📡 Radar LinkedIn</h2><p class="sub">L'estensione Chrome cerca i post del tuo target. L'AI prepara i commenti e tu li approvi in Commenti → LinkedIn.</p>
+      <div class="row2"><div>
+        <b>1. Installa l'estensione</b>
+        <ol class="helper" style="margin:6px 0 10px;padding-left:18px"><li><a href="/assets/ff-radar.zip" download>Scarica FF Radar (.zip)</a> e decomprimilo.</li><li>Apri <code>chrome://extensions</code> e attiva <b>Modalità sviluppatore</b>.</li><li>Clicca <b>Carica estensione non pacchettizzata</b> e scegli la cartella.</li><li>Clicca l'icona FF Radar e incolla il token qui sotto.</li></ol>
+        <div class="copy"><input type="password" readonly value="${esc((status.mcp_url || '').split('/mcp/')[1] || '')}" id="apiTok"><button class="btn btn-sm" data-copy="${esc((status.mcp_url || '').split('/mcp/')[1] || '')}">${ICON.copy} Copia token</button></div>
+      </div><div id="radarRules"></div></div>
+      <label class="field" style="margin-top:12px"><span>Categorie del target (una per riga: <i>Nome: parola chiave, parola chiave</i>)</span><textarea id="radarCats" style="min-height:110px"></textarea></label>
+      <label class="field"><span>Stile dei commenti</span><textarea id="radarStyle" style="min-height:120px"></textarea></label>
+      <button class="btn btn-sm btn-primary" id="radarSave">Salva radar</button>
     </div>
     <div class="card" style="grid-column:1/-1"><h2>🤖 Risposte ai commenti con AI</h2><p class="sub">A ogni sincronizzazione un modello leggero via OpenRouter legge i commenti nuovi di Instagram e Threads. Prepara le bozze di risposta, nasconde spam e insulti e ignora emoji e ringraziamenti brevi. Le risposte non partono mai da sole: le approvi tu dalla pagina Commenti.</p>
       <div class="row2">
@@ -724,6 +802,18 @@ async function renderConnections() {
         <button class="btn btn-sm btn-primary" type="submit">Cambia password</button>
       </form>
     </div></div>`;
+  api('/api/li/config').then((c) => {
+    $('#radarCats').value = c.categories.map((x) => `${x.name}: ${(x.keywords || []).join(', ')}`).join('\n');
+    $('#radarStyle').value = c.style;
+    const R = c.rules; const f = (k, l, w = 90) => `<label><span>${l}</span><input type="number" data-rr="${k}" value="${R[k]}" style="width:${w}px"></label>`;
+    $('#radarRules').innerHTML = `<b>2. Regole di sicurezza e filtri</b><div class="li-form">${f('min_followers', 'Follower min', 100)}${f('max_followers', 'Follower max', 100)}${f('max_age_hours', 'Età max (h)')}${f('min_reactions', 'Reazioni min')}${f('max_comments', 'Commenti max')}${f('daily_limit', 'Commenti/giorno')}${f('min_gap_min', 'Pausa min (min)')}${f('max_gap_min', 'Pausa max (min)')}${f('hour_from', 'Dalle ore')}${f('hour_to', 'Alle ore')}</div>`;
+  });
+  $('#radarSave').onclick = async () => {
+    const categories = $('#radarCats').value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [n, k = ''] = l.split(':'); return { name: n.trim(), keywords: k.split(',').map((x) => x.trim()).filter(Boolean) }; }).filter((c) => c.keywords.length);
+    const rules = {}; $$('[data-rr]').forEach((i) => { rules[i.dataset.rr] = Number(i.value); });
+    if (rules.daily_limit > 12) { rules.daily_limit = 12; toast('Per sicurezza il limite massimo è 12 commenti al giorno'); }
+    try { await api('/api/li/config', { method: 'PUT', body: JSON.stringify({ categories, rules, style: $('#radarStyle').value }) }); toast('Radar salvato', 'ok'); } catch (err) { toast(err.message, 'err'); }
+  };
   if (!settings.ai_tone) api('/api/ai/defaults').then((d) => { const t = $('#aiTone'); if (t && !t.value) t.value = d.tone; });
   $('#aiTest').onclick = async (e) => {
     e.currentTarget.disabled = true; $('#aiOut').textContent = 'Provo…';

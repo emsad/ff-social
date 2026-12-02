@@ -11,6 +11,7 @@ import * as TH from './threads.js';
 import { handleMcp } from './mcp.js';
 import * as E from './engage.js';
 import * as AI from './ai.js';
+import * as LIR from './li.js';
 import { send, readJson, HttpError, parseCookies, safeEqual, rid, nowIso } from './util.js';
 
 const PORT = Number(process.env.PORT || 8080);
@@ -190,6 +191,7 @@ async function route(req, res) {
       connections: S.connectionStatus(),
       comments: E.commentCounts(),
       linkedin_todo: S.linkedinReminders().length,
+      li_radar: LIR.stats(),
       version: BOOT_ID,
       base_url: S.BASE_URL,
       mcp_url: `${S.BASE_URL}/mcp/${API_TOKEN}`,
@@ -279,6 +281,29 @@ async function route(req, res) {
     for (const x of data.posts) x.cover = x.cover ? S.mediaOut(DB.getMedia(x.cover)) : null;
     return send(res, 200, data);
   }
+  // ---- Radar LinkedIn ----
+  if (p === '/api/li/config') {
+    if (m === 'GET') return send(res, 200, { ...LIR.config(), searches: LIR.searches(), defaults: { categories: LIR.DEFAULT_CATEGORIES, rules: LIR.DEFAULT_RULES, style: LIR.DEFAULT_COMMENT_STYLE } });
+    if (m === 'PUT') return send(res, 200, LIR.saveConfig(await readJson(req)));
+  }
+  if (p === '/api/li/searches' && m === 'GET') return send(res, 200, LIR.searches());
+  if (p === '/api/li/candidates' && m === 'POST') { const b = await readJson(req, 5 * 1024 * 1024); return send(res, 200, await LIR.addCandidates(b.posts || [])); }
+  if (p === '/api/li/targets' && m === 'GET') return send(res, 200, { targets: LIR.listTargets({ status: url.searchParams.get('status') || undefined, days: Number(url.searchParams.get('days') || 3) }), stats: LIR.stats() });
+  if (p === '/api/li/next' && m === 'GET') return send(res, 200, LIR.nextInQueue());
+  if (p === '/api/li/need-followers' && m === 'GET') return send(res, 200, LIR.needFollowers());
+  if (p === '/api/li/followers' && m === 'POST') { const b = await readJson(req); return send(res, 200, LIR.setFollowers(b.list || [])); }
+  if (p === '/api/li/draft-pending' && m === 'POST') { await LIR.draftPending(); return send(res, 200, LIR.stats()); }
+  mm = p.match(/^\/api\/li\/targets\/(\d+)(?:\/(queue|skip|restore|regenerate|report))?$/);
+  if (mm) {
+    const id = Number(mm[1]); const act = mm[2];
+    if (!act && m === 'PUT') return send(res, 200, LIR.update(id, await readJson(req)));
+    if (act === 'queue') return send(res, 200, LIR.setStatus(id, 'queued'));
+    if (act === 'skip') return send(res, 200, LIR.setStatus(id, 'skipped'));
+    if (act === 'restore') return send(res, 200, LIR.setStatus(id, 'ready'));
+    if (act === 'regenerate') return send(res, 200, await LIR.draftOne(id));
+    if (act === 'report') return send(res, 200, LIR.report(id, await readJson(req)));
+  }
+
   if (p === '/api/ai/test' && m === 'POST') return send(res, 200, await AI.testKey(S.mediaUrl));
   if (p === '/api/ai/defaults' && m === 'GET') return send(res, 200, { model: AI.DEFAULT_MODEL, tone: AI.DEFAULT_TONE });
   if (p === '/api/stats/refresh' && m === 'POST') { const r = await E.tick({ force: true }); r.followers = await E.snapshotFollowers(); return send(res, 200, r); }

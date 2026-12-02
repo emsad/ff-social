@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "FF Radar – LinkedIn",
+  "version": "1.0.0",
+  "description": "Trova i post del tuo target su LinkedIn e pubblica i commenti che approvi in FF Social.",
+  "permissions": ["storage", "alarms", "tabs", "scripting"],
+  "host_permissions": ["https://www.linkedin.com/*", "https://social.fabiofregoni.com/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "FF Radar" },
+  "icons": { "128": "icon.png" }
+}

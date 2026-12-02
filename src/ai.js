@@ -32,12 +32,16 @@ export function config() {
 }
 
 async function ask(cfg, userMsg) {
+  return complete(cfg, `${SYSTEM}\n\nTONO DI VOCE DI FABIO:\n${cfg.tone}`, userMsg);
+}
+
+export async function complete(cfg, system, userMsg) {
   const reasoning = /gpt-5|o\d|reason|thinking|r1/i.test(cfg.model);
   const call = async (jsonMode) => {
     const body = {
       model: cfg.model,
       max_tokens: reasoning ? 4000 : 800,
-      messages: [{ role: 'system', content: `${SYSTEM}\n\nTONO DI VOCE DI FABIO:\n${cfg.tone}` }, { role: 'user', content: userMsg }],
+      messages: [{ role: 'system', content: system }, { role: 'user', content: userMsg }],
     };
     if (!reasoning) body.temperature = 0.4;
     if (reasoning) body.reasoning = { effort: 'minimal', exclude: true };

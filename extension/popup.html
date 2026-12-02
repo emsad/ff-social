@@ -1,0 +1,23 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8">
+<style>
+body{font-family:-apple-system,Inter,sans-serif;width:320px;margin:0;padding:14px;color:#16161A;font-size:13px}
+h1{font-size:15px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+h1 i{width:22px;height:22px;border-radius:6px;background:#0A66C2;color:#fff;font-style:normal;display:grid;place-items:center;font-size:11px;font-weight:800}
+label{display:block;font-weight:600;font-size:12px;margin:10px 0 4px}
+input[type=password]{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #ddd;border-radius:8px}
+button{width:100%;padding:9px;border:0;border-radius:9px;background:#16161A;color:#fff;font-weight:600;cursor:pointer;margin-top:8px}
+button.sec{background:#eee;color:#16161A}
+.row{display:flex;align-items:center;gap:8px;margin-top:10px}
+#log{margin-top:10px;max-height:160px;overflow:auto;font-size:11.5px;color:#555;background:#f6f6f4;border-radius:8px;padding:8px;white-space:pre-line}
+small{color:#777}
+</style></head><body>
+<h1><i>FF</i> Radar LinkedIn</h1>
+<label>Token FF Social</label>
+<input type="password" id="token" placeholder="Incolla il token (da Connessioni → MCP)">
+<div class="row"><input type="checkbox" id="posting"><span>Pubblica in automatico i commenti che approvo</span></div>
+<button id="scan">🔎 Trova post adesso</button>
+<button id="open" class="sec">Apri i commenti in FF Social</button>
+<small id="last"></small>
+<div id="log"></div>
+<script src="popup.js"></script>
+</body></html>
