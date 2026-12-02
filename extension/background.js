@@ -257,6 +257,7 @@ chrome.runtime.onStartup.addListener(setup);
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'poll') postNext(); if (a.name === 'stats') syncStats(); });
 chrome.runtime.onMessage.addListener((msg, _s, reply) => {
   if (msg.type === 'scan') { scan(Number(msg.want) || 10).then(reply); return true; }
+  if (msg.type === 'compose') { api('/api/li/compose', { method: 'POST', body: JSON.stringify(msg.payload) }).then(reply, (e) => reply({ error: e.message })); return true; }
   if (msg.type === 'stats') { syncStats(true).then(reply); return true; }
   if (msg.type === 'postNow') { postNext().then(() => reply('ok')); return true; }
 });

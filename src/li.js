@@ -168,6 +168,24 @@ export async function draftOne(id, tone) {
   return getTarget(id);
 }
 
+/** Commento al volo per un post che sto guardando nel feed (estensione → pulsante sotto il post). */
+export async function compose({ text, author = '', headline = '', tone = '', instruction = '', previous = '' }) {
+  if (!String(text || '').trim()) throw new HttpError(400, 'Testo del post mancante');
+  const cfg = AI.config();
+  if (!cfg.key) throw new HttpError(400, 'Chiave OpenRouter mancante (FF Social → Connessioni)');
+  const { style } = config();
+  const toneTxt = TONES[tone] ? `\n\nTONO RICHIESTO:\n${TONES[tone]}` : '';
+  const instr = String(instruction || '').trim() ? `\n\nISTRUZIONE DI FABIO PER QUESTO COMMENTO (ha la priorità):\n${String(instruction).slice(0, 400)}` : '';
+  const prev = String(previous || '').trim() ? `\n\nVERSIONE PRECEDENTE (scrivine una diversa${instr ? ", seguendo l'istruzione" : ''}):\n${String(previous).slice(0, 1200)}` : '';
+  const sys = `Scrivi il commento a un post LinkedIn.\n\nSTILE E REGOLE:\n${style}${toneTxt}\n\n${NO_AI}${instr}\n\nRispondi SOLO con JSON: {"comment":"…"}.`;
+  const user = `Autore: ${author}${headline ? ` (${headline})` : ''}\n\nPOST:\n<<<\n${String(text).slice(0, 4000)}\n>>>${prev}`;
+  const r = await AI.complete({ ...cfg, temperature: 0.9 }, sys, user);
+  const comment = String(r.comment || '').trim().replace(/\s*[—–]\s*/g, ', ').slice(0, 1200);
+  if (!comment) throw new HttpError(502, "L'AI non ha restituito un commento, riprova");
+  DB.log(null, 'linkedin', 'info', `Radar: commento generato nel feed per ${author || 'un post'}`);
+  return { comment };
+}
+
 let drafting = false;
 export async function draftPending(limit = 15) {
   if (drafting) return;

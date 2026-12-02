@@ -286,6 +286,7 @@ async function route(req, res) {
     return send(res, 200, data);
   }
   // ---- Radar LinkedIn ----
+  if (p === '/api/li/compose' && m === 'POST') return send(res, 200, await LIR.compose(await readJson(req)));
   if (p === '/api/li/config') {
     if (m === 'GET') return send(res, 200, { ...LIR.config(), searches: LIR.searches(), defaults: { categories: LIR.DEFAULT_CATEGORIES, rules: LIR.DEFAULT_RULES, style: LIR.DEFAULT_COMMENT_STYLE } });
     if (m === 'PUT') return send(res, 200, LIR.saveConfig(await readJson(req)));

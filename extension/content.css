@@ -1,0 +1,8 @@
+.ffr-bar { display: flex !important; flex-wrap: wrap; gap: 5px; align-items: center; margin: 4px 0 8px; width: 100%; font-family: -apple-system, system-ui, sans-serif; }
+.ffr-bar .ffr-chip { border: 1px solid #c7ccd1 !important; background: #fff !important; color: #1d2226 !important; border-radius: 14px !important; padding: 3px 10px !important; font-size: 12px !important; font-weight: 600 !important; line-height: 1.5 !important; min-height: 0 !important; cursor: pointer; }
+.ffr-bar .ffr-chip:hover { border-color: #0A66C2 !important; color: #0A66C2 !important; }
+.ffr-bar .ffr-chip.ffr-main { background: #0A66C2 !important; border-color: #0A66C2 !important; color: #fff !important; }
+.ffr-bar .ffr-chip:disabled { opacity: .55; cursor: wait; }
+.ffr-bar .ffr-instr { flex: 1 1 180px; min-width: 140px; border: 1px solid #c7ccd1 !important; border-radius: 14px !important; padding: 3px 10px !important; font-size: 12px !important; height: auto !important; background: #fff !important; }
+.ffr-bar .ffr-msg { font-size: 12px; color: #56687a; width: 100%; }
+.ffr-bar .ffr-msg:empty { display: none; }
