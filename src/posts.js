@@ -75,10 +75,25 @@ export function validate(p) {
   return issues;
 }
 
+/** Ripulisce i testi da caratteri "rotti": entità HTML (&#39; &amp; …) e lettere accentate codificate male (Ã¨ → è). */
+const ENT = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', laquo: '«', raquo: '»', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', hellip: '…', egrave: 'è', eacute: 'é', agrave: 'à', ograve: 'ò', ugrave: 'ù', igrave: 'ì' };
+export function fixText(t) {
+  let s = String(t);
+  for (let i = 0; i < 2 && /&(#\d+|#x[\da-f]+|[a-z]+);/i.test(s); i++) {
+    s = s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&#x([\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+      .replace(/&([a-z]+);/gi, (m, n) => ENT[n.toLowerCase()] ?? m);
+  }
+  if (/Ã[\u0080-¿]|â€/.test(s)) { try { const r = Buffer.from(s, 'latin1').toString('utf8'); if (!r.includes('�')) s = r; } catch { /* lascio com'è */ } }
+  return s;
+}
+
 function cleanInput(input) {
   const out = {};
   for (const k of ['title', 'series', 'notes', 'scheduled_at', 'slides_text']) if (k in input) out[k] = input[k];
-  if ('channels' in input) out.channels = DB.normalizeChannels(input.channels);
+  if ('channels' in input) {
+    out.channels = DB.normalizeChannels(input.channels);
+    for (const c of Object.values(out.channels)) if (typeof c.text === 'string') c.text = fixText(c.text);
+  }
   if ('status' in input) {
     if (!['draft', 'scheduled'].includes(input.status)) throw new HttpError(400, 'Stato ammesso: draft o scheduled');
     out.status = input.status;
