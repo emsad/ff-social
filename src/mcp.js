@@ -59,6 +59,8 @@ const TOOLS = [
   { name: 'nascondi_commento', description: 'Nasconde (o rende di nuovo visibile) un commento: spam, insulti, commenti offensivi. Non lo elimina.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, nascondi: { type: 'boolean', description: 'default true' }, motivo: { type: 'string' } }, required: ['id'] } },
   { name: 'ignora_commento', description: 'Segna un commento come gestito senza rispondere (emoji, ringraziamenti brevi…).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'statistiche', description: 'Riepilogo statistiche dei post pubblicati negli ultimi N giorni (Instagram e Threads), con classifica per interazioni.', inputSchema: { type: 'object', properties: { giorni: { type: 'integer', description: 'default 30' } } }, annotations: { readOnlyHint: true } },
+  { name: 'importa_statistiche_linkedin', description: 'Fabio incolla il testo della pagina "Analisi dei post" di LinkedIn: riconosce i numeri e capisce da solo a quale post si riferiscono.', inputSchema: { type: 'object', properties: { testo: { type: 'string' }, id: { type: 'integer', description: 'Facoltativo: ID del post se già noto' } }, required: ['testo'] } },
+  { name: 'promemoria_linkedin', description: 'Post LinkedIn di cui aggiornare le statistiche (1, 3, 7 giorni) e follower da aggiornare.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
   { name: 'statistiche_linkedin', description: 'Salva le statistiche di un post LinkedIn lette a mano da Fabio (LinkedIn non le dà via API).', inputSchema: { type: 'object', properties: { id: { type: 'integer' }, impressioni: { type: 'integer' }, reazioni: { type: 'integer' }, commenti: { type: 'integer' }, condivisioni: { type: 'integer' } }, required: ['id'] } },
   { name: 'aggiorna_metriche', description: 'Aggiorna le metriche di un post pubblicato (Instagram e Threads: views, like, commenti, condivisioni…).', inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] } },
 ];
@@ -164,12 +166,15 @@ async function callTool(name, a = {}) {
         for (const [c, x] of Object.entries(p.channels)) {
           const mm = x.metrics || {};
           tot.views += mm.views || 0;
-          tot.interazioni += (mm.likes || 0) + (mm.comments || 0) + (mm.replies || 0) + (mm.shares || 0) + (mm.saved || 0) + (mm.reposts || 0) + (mm.quotes || 0);
+          tot.views += mm.impressions || 0;
+          tot.interazioni += (mm.likes || 0) + (mm.reactions || 0) + (mm.comments || 0) + (mm.replies || 0) + (mm.shares || 0) + (mm.saved || 0) + (mm.saves || 0) + (mm.sends || 0) + (mm.reposts || 0) + (mm.quotes || 0);
         }
         return { id: p.id, titolo: p.title, serie: p.series, pubblicato: utcToLocal(p.published_at), ...tot, canali: Object.fromEntries(Object.entries(p.channels).map(([c, x]) => [c, x.metrics])) };
       }).sort((x, y) => y.interazioni - x.interazioni);
       return { giorni: d.days, post: rows };
     }
+    case 'importa_statistiche_linkedin': { const r = S.importLinkedin(a.testo, a.id); return { post: `#${r.post.id} ${r.post.title}`, numeri: r.metrics }; }
+    case 'promemoria_linkedin': return S.linkedinReminders();
     case 'statistiche_linkedin': return S.setLinkedinMetrics(a.id, { impressions: a.impressioni, reactions: a.reazioni, comments: a.commenti, reposts: a.condivisioni }).metrics.linkedin;
     case 'aggiorna_metriche': return (await S.refreshMetrics(a.id)).metrics;
     default: throw new HttpError(404, `Strumento sconosciuto: ${name}`);

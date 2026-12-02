@@ -104,6 +104,7 @@ const pill = (st) => `<span class="pill st-${st}">${ST_LABEL[st] || st}</span>`;
 function renderNavDots() {
   const todo = S.status?.comments?.todo || 0;
   const nb = $('#navComments'); if (nb) { nb.textContent = todo; nb.classList.toggle('hidden', !todo); }
+  const ns = $('#navStats'); const lt = S.status?.linkedin_todo || 0; if (ns) { ns.textContent = lt; ns.classList.toggle('hidden', !lt); ns.title = 'Statistiche LinkedIn da aggiornare'; }
   const c = S.status?.connections || {};
   $('#navDots').innerHTML = CH.map((k) => {
     const x = c[k] || {};
@@ -357,7 +358,7 @@ async function uploadFiles(files, dz, after) {
 // ---------------- statistiche ----------------
 const MET_LABEL = { views: 'Visualizzazioni', reach: 'Copertura', likes: 'Like', comments: 'Commenti', replies: 'Risposte', shares: 'Condivisioni', saved: 'Salvataggi', reposts: 'Repost', quotes: 'Citazioni', total_interactions: 'Interazioni' };
 const CH_COLOR = { instagram: '#E1306C', threads: '#16161A', linkedin: '#0A66C2' };
-function interactions(m) { if (!m || m.error) return 0; return (m.likes || 0) + (m.reactions || 0) + (m.comments || 0) + (m.replies || 0) + (m.shares || 0) + (m.saved || 0) + (m.reposts || 0) + (m.quotes || 0); }
+function interactions(m) { if (!m || m.error) return 0; return (m.likes || 0) + (m.reactions || 0) + (m.comments || 0) + (m.replies || 0) + (m.shares || 0) + (m.saved || 0) + (m.saves || 0) + (m.sends || 0) + (m.reposts || 0) + (m.quotes || 0); }
 function viewsOf(m) { return m && !m.error ? (m.views || m.impressions || m.reach || 0) : 0; }
 const nf = (n) => new Intl.NumberFormat('it-IT').format(Math.round(n || 0));
 const pct = (n) => `${(n * 100).toFixed(1).replace('.', ',')}%`;
@@ -375,20 +376,21 @@ async function renderStats() {
   $('#statsRefresh').onclick = async (e) => { e.currentTarget.disabled = true; e.currentTarget.textContent = 'Aggiorno…'; try { await api('/api/stats/refresh', { method: 'POST' }); toast('Statistiche aggiornate', 'ok'); } catch (err) { toast(err.message, 'err'); } renderStats(); };
   killCharts();
   $('#content').innerHTML = '<div class="empty">Carico le statistiche…</div>';
-  const d = await api(`/api/stats?days=${S.statsDays}`);
+  const [d, liRem] = await Promise.all([api(`/api/stats?days=${S.statsDays}`), api('/api/linkedin/reminders')]);
+  S.liReminders = liRem;
   const chs = S.statsCh === 'all' ? ['linkedin', 'instagram', 'threads'] : [S.statsCh];
   const rows = d.posts.map((p) => {
-    const r = { p, views: 0, inter: 0, likes: 0, comments: 0, shares: 0, saved: 0, byCh: {} };
+    const r = { p, views: 0, inter: 0, likes: 0, comments: 0, shares: 0, saved: 0, fol: 0, byCh: {} };
     for (const c of chs) {
       const m = p.channels[c]?.metrics; if (!m) continue;
       r.byCh[c] = interactions(m);
       r.views += viewsOf(m); r.inter += interactions(m); r.likes += (m.likes || 0) + (m.reactions || 0);
-      r.comments += (m.comments || 0) + (m.replies || 0); r.shares += (m.shares || 0) + (m.reposts || 0) + (m.quotes || 0); r.saved += m.saved || 0;
+      r.comments += (m.comments || 0) + (m.replies || 0); r.shares += (m.shares || 0) + (m.reposts || 0) + (m.quotes || 0) + (m.sends || 0); r.saved += (m.saved || 0) + (m.saves || 0); r.fol += m.followers_gained || 0;
     }
     r.er = r.views ? r.inter / r.views : 0;
     return r;
   });
-  if (!rows.length && !d.followers.length) {
+  if (!rows.length && !d.followers.length && !liRem.length) {
     $('#content').innerHTML = `<div class="empty"><b>Ancora nessun dato</b>Le statistiche compaiono dopo la prima pubblicazione. Si aggiornano da sole: ogni ora per le prime 8 ore, ogni 3 ore fino a 24, ogni 6 ore fino a 3 giorni, poi una volta al giorno.</div>`;
     return;
   }
@@ -425,12 +427,13 @@ async function renderStats() {
     <div class="charts">
       <div class="chart-card wide"><h3>Crescita follower</h3><p>Nuovi follower dall'inizio del periodo · i triangoli segnano i post pubblicati${followersFormHtml()}</p><div class="chart-box"><canvas id="chFol"></canvas></div><div class="fol-kpis">${folKpis(d)}</div></div>
       <div class="chart-card wide"><h3>Andamento nel tempo</h3><p>Visualizzazioni e interazioni cumulate di tutti i post del periodo</p><div class="chart-box"><canvas id="chTime"></canvas></div></div>
+      ${rows.some((r) => r.p.channels.linkedin?.metrics?.manual) && chs.includes('linkedin') ? '<div class="chart-card wide"><h3>LinkedIn per post</h3><p>Impressioni, utenti raggiunti e follower acquisiti da ogni post</p><div class="chart-box"><canvas id="chLi"></canvas></div></div>' : ''}
       <div class="chart-card"><h3>Classifica post</h3><p>Interazioni per post, divise per canale</p><div class="chart-box tall"><canvas id="chTop"></canvas></div></div>
       <div class="chart-card"><h3>Serie a confronto</h3><p>Media interazioni per post e tasso di interazione</p><div class="chart-box tall"><canvas id="chSeries"></canvas></div></div>
       <div class="chart-card wide"><h3>Giorno della settimana</h3><p>Media interazioni dei post pubblicati in ciascun giorno</p><div class="chart-box"><canvas id="chDay"></canvas></div></div>
     </div>
     <h3 style="margin:8px 0 10px">Tutti i post</h3>
-    <table class="stats"><thead><tr><th></th><th data-sort="title">Post</th><th data-sort="date">Data</th><th class="num" data-sort="views">Visual.</th><th class="num" data-sort="likes">Like</th><th class="num" data-sort="comments">Commenti</th><th class="num" data-sort="shares">Condiv.</th><th class="num" data-sort="saved">Salvati</th><th class="num" data-sort="inter">Interaz.</th><th class="num" data-sort="er">Tasso</th><th>Link</th></tr></thead>
+    <table class="stats"><thead><tr><th></th><th data-sort="title">Post</th><th data-sort="date">Data</th><th class="num" data-sort="views">Visual.</th><th class="num" data-sort="likes">Like</th><th class="num" data-sort="comments">Commenti</th><th class="num" data-sort="shares">Condiv.</th><th class="num" data-sort="saved">Salvati</th><th class="num" data-sort="inter">Interaz.</th><th class="num" data-sort="fol" title="Follower acquisiti dal post (LinkedIn)">Follower +</th><th class="num" data-sort="er">Tasso</th><th>Link</th></tr></thead>
     <tbody id="statsBody"></tbody></table>`;
   const drawTable = () => {
     const k = S.statsSort;
@@ -439,7 +442,7 @@ async function renderStats() {
       <td><div class="tthumb" style="${r.p.cover?.kind === 'image' ? `background-image:url('${r.p.cover.url}')` : ''}"></div></td>
       <td><b>${esc(postTitleStats(r.p))}</b><br><span class="muted" style="font-size:12px">${esc(r.p.series || '')}</span></td>
       <td>${r.p.published_at ? fmt(isoToLocal(r.p.published_at).date, { day: 'numeric', month: 'short' }) : ''}</td>
-      <td class="num">${nf(r.views)}</td><td class="num">${nf(r.likes)}</td><td class="num">${nf(r.comments)}</td><td class="num">${nf(r.shares)}</td><td class="num">${nf(r.saved)}</td><td class="num"><b>${nf(r.inter)}</b></td><td class="num">${r.views ? pct(r.er) : '–'}</td>
+      <td class="num">${nf(r.views)}</td><td class="num">${nf(r.likes)}</td><td class="num">${nf(r.comments)}</td><td class="num">${nf(r.shares)}</td><td class="num">${nf(r.saved)}</td><td class="num"><b>${nf(r.inter)}</b></td><td class="num">${r.fol ? `+${nf(r.fol)}` : '–'}</td><td class="num">${r.views ? pct(r.er) : '–'}</td>
       <td>${['linkedin', 'instagram', 'threads'].filter((c) => r.p.channels[c]?.url).map((c) => `<a href="${esc(r.p.channels[c].url)}" target="_blank" title="${CH_NAME[c]}" class="ch ch-${c}" onclick="event.stopPropagation()">${ICON[c]}</a>`).join(' ')}</td></tr>`).join('');
     $$('#statsBody tr').forEach((tr) => tr.onclick = () => { location.hash = `post/${tr.dataset.pid}`; });
   };
@@ -489,6 +492,18 @@ async function renderStats() {
     options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { position: 'bottom' } },
       scales: { y: { beginAtZero: true, title: { display: true, text: 'Visualizzazioni' } }, y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Interazioni' } }, x: { grid: { display: false } } } },
   }));
+  if ($('#chLi')) {
+    const li = rows.filter((r) => r.p.channels.linkedin?.metrics?.manual).sort((a, b) => (a.p.published_at || '').localeCompare(b.p.published_at || ''));
+    const M = (r) => r.p.channels.linkedin.metrics;
+    charts.push(new Chart($('#chLi'), {
+      data: { labels: li.map((r) => postTitleStats(r.p).slice(0, 28)), datasets: [
+        { type: 'bar', label: 'Impressioni', data: li.map((r) => M(r).impressions || 0), backgroundColor: '#0A66C2', borderRadius: 6, yAxisID: 'y' },
+        { type: 'bar', label: 'Utenti raggiunti', data: li.map((r) => M(r).reached || 0), backgroundColor: '#7FB2E5', borderRadius: 6, yAxisID: 'y' },
+        { type: 'line', label: 'Follower acquisiti', data: li.map((r) => M(r).followers_gained || 0), borderColor: '#13A15B', backgroundColor: '#13A15B', yAxisID: 'y1', tension: .3 },
+      ] },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true }, y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, ticks: { precision: 0 } }, x: { grid: { display: false } } } },
+    }));
+  }
   const top10 = top.slice(0, 10);
   charts.push(new Chart($('#chTop'), {
     type: 'bar',
@@ -528,22 +543,55 @@ function bindFollowersForm() {
     try { await api('/api/followers', { method: 'POST', body: JSON.stringify({ channel: 'linkedin', count: n }) }); toast('Follower LinkedIn salvati', 'ok'); renderStats(); } catch (err) { toast(err.message, 'err'); }
   });
 }
+const LI_FIELDS = [['impressions', 'Impressioni'], ['reached', 'Raggiunti'], ['reactions', 'Reazioni'], ['comments', 'Commenti'], ['reposts', 'Diffusioni'], ['saves', 'Salvataggi'], ['sends', 'Invii'], ['profile_views', 'Visite profilo'], ['followers_gained', 'Follower +']];
+function liPasteHtml(postId) {
+  return `<div class="li-paste"><textarea data-lipaste placeholder="📋 Su LinkedIn apri il post → Visualizza statistiche → Cmd+A, Cmd+C → incolla qui (Cmd+V)"></textarea>
+    <button class="btn btn-sm btn-primary" data-liimport ${postId ? `data-pid="${postId}"` : ''}>Importa numeri</button></div>`;
+}
+function liMiniSummary(m) {
+  if (!m?.manual) return '<span class="muted">nessun dato</span>';
+  return [['impressions', 'impr.'], ['reactions', 'reaz.'], ['comments', 'comm.'], ['followers_gained', 'follower']].map(([k, l]) => `<b>${nf(m[k] || 0)}</b> ${l}`).join(' · ');
+}
 function liTodoHtml(d) {
+  const rem = S.liReminders || [];
   const list = d.posts.filter((p) => p.channels.linkedin?.status === 'published');
-  if (!list.length) return '';
-  const todo = list.filter((p) => !p.channels.linkedin.metrics?.manual);
-  return `<details class="li-todo" ${todo.length ? 'open' : ''}><summary><span class="ch ch-linkedin">${ICON.linkedin}</span> Statistiche LinkedIn ${todo.length ? `<b>· ${todo.length} da inserire</b>` : '· tutte inserite ✅'}</summary>
-    <p class="helper">LinkedIn non le fornisce via API: apri il post, "Visualizza statistiche", e copia i numeri qui (30 secondi). Aggiornale dopo 1, 3 e 7 giorni.</p>
-    ${list.map((p) => { const m = p.channels.linkedin.metrics || {}; return `<div class="li-row" data-lipid="${p.id}"><span class="t">${esc(postTitleStats(p))}</span>
-      ${[['impressions', 'Impressioni'], ['reactions', 'Reazioni'], ['comments', 'Commenti'], ['reposts', 'Diffusioni']].map(([k, l]) => `<label><span>${l}</span><input type="number" min="0" data-lim="${k}" value="${m[k] ?? ''}"></label>`).join('')}
-      <button class="btn btn-sm btn-primary" data-lirow>Salva</button>${p.channels.linkedin.url ? `<a href="${esc(p.channels.linkedin.url)}" target="_blank" class="btn btn-sm btn-ghost">Apri ↗</a>` : ''}</div>`; }).join('')}
+  if (!list.length && !rem.length) return '';
+  const remPost = Object.fromEntries(rem.filter((r) => r.type === 'post').map((r) => [r.id, r.day]));
+  const folRem = rem.find((r) => r.type === 'followers');
+  return `<details class="li-todo" ${rem.length ? 'open' : ''}><summary><span class="ch ch-linkedin">${ICON.linkedin}</span> Statistiche LinkedIn ${rem.length ? `<span class="badge" style="margin-left:4px">${rem.length}</span> da aggiornare` : '· tutto aggiornato ✅'}</summary>
+    <p class="helper">LinkedIn non le fornisce via API. Copia la pagina "Analisi dei post" e incollala qui: l'app capisce da sola a quale post si riferisce. Aggiornale a 1, 3 e 7 giorni dalla pubblicazione.</p>
+    ${liPasteHtml()}
+    ${folRem ? `<div class="li-rem">👥 Aggiorna i follower LinkedIn${folRem.last ? ` (ultimo dato: ${fmt(folRem.last, { day: 'numeric', month: 'short' })})` : ''}: <input type="number" id="folLiN2" placeholder="n. follower" style="width:120px;padding:4px 8px"> <button class="btn btn-sm" id="folLiSave2">Salva</button></div>` : ''}
+    ${list.map((p) => { const m = p.channels.linkedin.metrics || {}; const day = remPost[p.id]; return `<div class="li-row" data-lipid="${p.id}">
+      <div class="t">${esc(postTitleStats(p))}${day ? ` <span class="pill st-partial">giorno ${day}: da aggiornare</span>` : ''}<br><small class="muted">${liMiniSummary(m)}</small></div>
+      ${p.channels.linkedin.url ? `<a href="${esc(p.channels.linkedin.url)}" target="_blank" class="btn btn-sm btn-ghost">Apri su LinkedIn ↗</a>` : ''}
+      <button class="btn btn-sm" data-liedit>Modifica a mano</button>
+      <div class="li-manual hidden">${LI_FIELDS.map(([k, l]) => `<label><span>${l}</span><input type="number" min="0" data-lim="${k}" value="${m[k] ?? ''}"></label>`).join('')}<button class="btn btn-sm btn-primary" data-lirow>Salva</button></div></div>`; }).join('')}
   </details>`;
 }
+async function liImport(btn) {
+  const box = btn.closest('.li-paste'); const ta = $('[data-lipaste]', box);
+  if (!ta.value.trim()) return toast('Incolla prima il testo della pagina LinkedIn', 'err');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/linkedin/import', { method: 'POST', body: JSON.stringify({ text: ta.value, post_id: btn.dataset.pid || undefined }) });
+    const m = r.metrics;
+    toast(`✅ "${r.post.title || 'Post'}": ${nf(m.impressions || 0)} impressioni, ${nf(m.reactions || 0)} reazioni, ${nf(m.comments || 0)} commenti, +${nf(m.followers_gained || 0)} follower`, 'ok');
+    ta.value = '';
+    return r;
+  } catch (err) { toast(err.message, 'err'); } finally { btn.disabled = false; }
+}
 function bindLiTodo() {
+  $$('#content [data-liimport]').forEach((b) => b.onclick = async () => { if (await liImport(b)) { S.liReminders = await api('/api/linkedin/reminders'); renderStats(); } });
+  $$('[data-liedit]').forEach((b) => b.onclick = () => $('.li-manual', b.closest('.li-row')).classList.toggle('hidden'));
   $$('[data-lirow]').forEach((b) => b.onclick = async () => {
     const row = b.closest('[data-lipid]'); const body = {};
-    $$('[data-lim]', row).forEach((i) => { body[i.dataset.lim] = i.value; });
-    try { await api(`/api/posts/${row.dataset.lipid}/linkedin-metrics`, { method: 'PUT', body: JSON.stringify(body) }); toast('Salvato', 'ok'); renderStats(); } catch (err) { toast(err.message, 'err'); }
+    $$('[data-lim]', row).forEach((i) => { if (i.value !== '') body[i.dataset.lim] = i.value; });
+    try { await api(`/api/posts/${row.dataset.lipid}/linkedin-metrics`, { method: 'PUT', body: JSON.stringify(body) }); toast('Salvato', 'ok'); S.liReminders = await api('/api/linkedin/reminders'); renderStats(); } catch (err) { toast(err.message, 'err'); }
+  });
+  $('#folLiSave2')?.addEventListener('click', async () => {
+    const n = Number($('#folLiN2').value); if (!(n >= 0) || $('#folLiN2').value === '') return toast('Inserisci un numero', 'err');
+    try { await api('/api/followers', { method: 'POST', body: JSON.stringify({ channel: 'linkedin', count: n }) }); toast('Follower LinkedIn salvati', 'ok'); S.liReminders = await api('/api/linkedin/reminders'); renderStats(); } catch (err) { toast(err.message, 'err'); }
   });
 }
 
@@ -872,9 +920,9 @@ function resultsHtml(d) {
     const r = d.results[c];
     const met = d.metrics?.[c];
     const metHtml = met && !met.error && !met.note ? `<div class="metrics">${Object.entries(met).filter(([k]) => k !== 'updated_at').map(([k, v]) => `<div class="metric"><b>${v ?? '–'}</b><span>${esc({ views: 'Visualizz.', reach: 'Copertura', likes: 'Like', comments: 'Commenti', shares: 'Condivis.', saved: 'Salvati', total_interactions: 'Interazioni', replies: 'Risposte', reposts: 'Repost', quotes: 'Citazioni' }[k] || k)}</span></div>`).join('')}</div>` : met?.note ? `<p class="helper">${esc(met.note)}</p>` : met?.error ? `<p class="helper">Metriche: ${esc(met.error)}</p>` : '';
-    const liForm = c === 'linkedin' && r.status === 'published' ? `<div class="li-form" data-liform>
-      ${[['impressions', 'Impressioni'], ['reactions', 'Reazioni'], ['comments', 'Commenti'], ['reposts', 'Diffusioni']].map(([k, l]) => `<label><span>${l}</span><input type="number" min="0" data-lim="${k}" value="${met?.[k] ?? ''}"></label>`).join('')}
-      <button class="btn btn-sm btn-primary" data-lisave>Salva numeri</button></div>
+    const liForm = c === 'linkedin' && r.status === 'published' ? `${liPasteHtml(d.id)}<div class="li-form" data-liform>
+      ${LI_FIELDS.map(([k, l]) => `<label><span>${l}</span><input type="number" min="0" data-lim="${k}" value="${met?.[k] ?? ''}"></label>`).join('')}
+      <button class="btn btn-sm" data-lisave>Salva a mano</button></div><div id="liHist"></div>
       <p class="helper">LinkedIn non dà le statistiche via API: copia i numeri da "Visualizza statistiche" sotto il post.${met?.updated_at ? ` Ultimo aggiornamento: ${new Date(met.updated_at).toLocaleString('it-IT', { timeZone: TZ, dateStyle: 'short', timeStyle: 'short' })}` : ''}</p>` : '';
     return `<div><div class="result"><span class="ch ch-${c} ch-lg">${ICON[c]}</span>
       ${r.status === 'published' ? `<span>Pubblicato ${r.at ? `il ${new Date(r.at).toLocaleString('it-IT', { timeZone: TZ, dateStyle: 'medium', timeStyle: 'short' })}` : ''}</span>${r.url ? `<a href="${esc(r.url)}" target="_blank" style="margin-left:auto">Apri il post ↗</a>` : ''}` : `<span class="err">❌ ${esc(r.error || 'Errore')}</span>`}
@@ -953,9 +1001,16 @@ function bindEditor(dr, locked) {
   });
   $('[data-lisave]', dr)?.addEventListener('click', async (e) => {
     const box = e.currentTarget.closest('[data-liform]'); const body = {};
-    $$('[data-lim]', box).forEach((i) => { body[i.dataset.lim] = i.value; });
+    $$('[data-lim]', box).forEach((i) => { if (i.value !== '') body[i.dataset.lim] = i.value; });
     try { await api(`/api/posts/${d.id}/linkedin-metrics`, { method: 'PUT', body: JSON.stringify(body) }); toast('Statistiche LinkedIn salvate', 'ok'); openEditor(d.id); } catch (err) { toast(err.message, 'err'); }
   });
+  $('[data-liimport]', dr)?.addEventListener('click', async (e) => { if (await liImport(e.currentTarget)) openEditor(d.id); });
+  if ($('#liHist', dr)) api(`/api/posts/${d.id}/history`).then((h) => {
+    const li = h.filter((x) => x.channel === 'linkedin');
+    if (li.length < 1) return;
+    const pub = d.results?.linkedin?.at ? new Date(d.results.linkedin.at) : null;
+    $('#liHist', dr).innerHTML = `<table class="li-hist"><tr><th>Quando</th><th>Impressioni</th><th>Reazioni</th><th>Commenti</th><th>Follower +</th></tr>${li.map((x) => `<tr><td>${pub ? `giorno ${Math.max(0, Math.round((new Date(x.created_at) - pub) / 86400000))}` : ''} <small class="muted">${new Date(x.created_at).toLocaleDateString('it-IT', { timeZone: TZ, day: 'numeric', month: 'short' })}</small></td><td>${nf(x.data.impressions || 0)}</td><td>${nf(x.data.reactions || 0)}</td><td>${nf(x.data.comments || 0)}</td><td>${nf(x.data.followers_gained || 0)}</td></tr>`).join('')}</table>`;
+  }).catch(() => {});
   $('#edMetrics', dr)?.addEventListener('click', async (e) => {
     e.currentTarget.disabled = true;
     try { await api(`/api/posts/${d.id}/metrics`, { method: 'POST' }); openEditor(d.id); } catch (err) { toast(err.message, 'err'); }

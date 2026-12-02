@@ -189,6 +189,7 @@ async function route(req, res) {
     return send(res, 200, {
       connections: S.connectionStatus(),
       comments: E.commentCounts(),
+      linkedin_todo: S.linkedinReminders().length,
       version: BOOT_ID,
       base_url: S.BASE_URL,
       mcp_url: `${S.BASE_URL}/mcp/${API_TOKEN}`,
@@ -238,6 +239,10 @@ async function route(req, res) {
     if (m === 'POST') return send(res, 201, S.postOut(S.createPost(await readJson(req))));
   }
 
+  if (p === '/api/linkedin/import' && m === 'POST') { const b = await readJson(req); return send(res, 200, S.importLinkedin(b.text, b.post_id)); }
+  if (p === '/api/linkedin/reminders' && m === 'GET') return send(res, 200, S.linkedinReminders());
+  mm = p.match(/^\/api\/posts\/(\d+)\/history$/);
+  if (mm && m === 'GET') return send(res, 200, DB.db.prepare('SELECT channel, data, created_at FROM metrics_history WHERE post_id=? ORDER BY created_at').all(Number(mm[1])).map((h) => ({ ...h, data: JSON.parse(h.data) })));
   mm = p.match(/^\/api\/posts\/(\d+)\/linkedin-metrics$/);
   if (mm && (m === 'PUT' || m === 'POST')) return send(res, 200, S.postOut(S.setLinkedinMetrics(Number(mm[1]), await readJson(req))));
 

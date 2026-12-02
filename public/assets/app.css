@@ -411,3 +411,11 @@ table.stats .tthumb { width: 36px; height: 45px; border-radius: 6px; background:
 .fk small { color: var(--muted); }
 .fk small.up { color: var(--st-published); font-weight: 600; }
 .fk small.down { color: var(--st-failed); font-weight: 600; }
+.li-paste { display: flex; gap: 8px; align-items: stretch; margin: 10px 0; }
+.li-paste textarea { min-height: 54px; flex: 1; font-size: 13px; }
+.li-rem { background: #EAF3FC; border-radius: 9px; padding: 8px 12px; margin: 8px 0; font-size: 13px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.li-manual { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; width: 100%; padding-top: 6px; }
+.li-row .t small b { color: var(--ink); }
+table.li-hist { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; }
+table.li-hist th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+table.li-hist td { padding: 5px 6px; border-bottom: 1px solid var(--line-2); }

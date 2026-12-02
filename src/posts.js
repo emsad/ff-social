@@ -6,6 +6,7 @@ import * as LI from './linkedin.js';
 import * as IG from './instagram.js';
 import * as TH from './threads.js';
 import * as E from './engage.js';
+import * as LP from './liparse.js';
 import { HttpError, rid, nowIso, mimeFromExt, kindFromMime, extFromName, utcToLocal } from './util.js';
 
 export const BASE_URL = (process.env.BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
@@ -220,9 +221,47 @@ export function setLinkedinMetrics(id, m) {
   const p = DB.getPost(id);
   if (!p) throw new HttpError(404, 'Post non trovato');
   const num = (v) => (v === '' || v == null ? null : Math.max(0, Math.round(Number(v)) || 0));
-  const data = { impressions: num(m.impressions), reactions: num(m.reactions), comments: num(m.comments), reposts: num(m.reposts), manual: true, updated_at: nowIso() };
+  const KEYS = ['impressions', 'reached', 'profile_views', 'followers_gained', 'reactions', 'comments', 'reposts', 'saves', 'sends', 'social_interactions', 'in_network_pct', 'out_network_pct'];
+  const prev = p.metrics?.linkedin || {};
+  const data = { manual: true, updated_at: nowIso() };
+  for (const k of KEYS) { const v = k in m ? num(m[k]) : (prev[k] ?? null); if (v != null) data[k] = v; }
   DB.db.prepare('INSERT INTO metrics_history(post_id, channel, data, created_at) VALUES(?,?,?,?)').run(id, 'linkedin', JSON.stringify(data), nowIso());
   return DB.updatePost(id, { metrics: { ...p.metrics, linkedin: data } });
+}
+
+export function importLinkedin(text, postId) {
+  const parsed = LP.parseLinkedinAnalytics(text);
+  if (!parsed.found) throw new HttpError(400, 'Non trovo numeri: copia tutta la pagina "Analisi dei post" di LinkedIn (Cmd+A, Cmd+C) e incollala qui.');
+  let post = postId ? DB.getPost(Number(postId)) : null;
+  if (!post) {
+    const candidates = DB.listPosts({}).filter((x) => x.results?.linkedin?.status === 'published');
+    post = LP.matchPost(text, candidates);
+  }
+  if (!post) throw new HttpError(404, 'Non riesco a capire a quale post si riferisce: aprilo e incolla dal riquadro LinkedIn del post.');
+  const saved = setLinkedinMetrics(post.id, parsed.metrics);
+  return { post: postOut(saved), metrics: saved.metrics.linkedin, found: parsed.found };
+}
+
+/** Promemoria: statistiche LinkedIn da aggiornare a 1, 3 e 7 giorni + follower settimanali. */
+export function linkedinReminders() {
+  const DAY = 86400000;
+  const out = [];
+  const hist = DB.db.prepare("SELECT post_id, MAX(created_at) last FROM metrics_history WHERE channel='linkedin' GROUP BY post_id").all();
+  const last = Object.fromEntries(hist.map((h) => [h.post_id, h.last]));
+  for (const p of DB.listPosts({})) {
+    const r = p.results?.linkedin;
+    if (r?.status !== 'published' || !r.at) continue;
+    const pub = new Date(r.at).getTime();
+    const age = Date.now() - pub;
+    if (age > 30 * DAY) continue;
+    const step = [7, 3, 1].find((d) => age >= d * DAY);
+    if (!step) continue;
+    const l = last[p.id] ? new Date(last[p.id]).getTime() : 0;
+    if (l < pub + step * DAY - 6 * 3600000) out.push({ type: 'post', id: p.id, title: p.title || `Post #${p.id}`, day: step, url: r.url });
+  }
+  const lf = DB.db.prepare("SELECT MAX(date) d FROM followers WHERE channel='linkedin'").get()?.d;
+  if (!lf || Date.now() - new Date(lf).getTime() > 7 * DAY) out.push({ type: 'followers', last: lf || null });
+  return out;
 }
 
 export function connectionStatus() {
