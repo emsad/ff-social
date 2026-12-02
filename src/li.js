@@ -40,7 +40,7 @@ export const DEFAULT_CATEGORIES = [
 ];
 export const DEFAULT_RULES = {
   min_followers: 1000, max_followers: 50000, accept_unknown_followers: true,
-  max_age_hours: 24, min_reactions: 8, max_comments: 60,
+  max_age_hours: 48, min_reactions: 8, max_comments: 60,
   daily_limit: 8, min_gap_min: 4, max_gap_min: 9, hour_from: 8, hour_to: 20,
   skip_same_author_days: 14,
 };
@@ -73,7 +73,7 @@ export function searches() {
   const out = [];
   for (const c of categories) {
     for (const k of c.keywords || []) {
-      const q = new URLSearchParams({ keywords: k, datePosted: '"past-24h"', sortBy: '"relevance"', origin: 'FACETED_SEARCH' });
+      const q = new URLSearchParams({ keywords: k, datePosted: config().rules.max_age_hours <= 24 ? '"past-24h"' : '"past-week"', sortBy: '"relevance"', origin: 'FACETED_SEARCH' });
       out.push({ category: c.name, keyword: k, url: `https://www.linkedin.com/search/results/content/?${q}` });
     }
   }

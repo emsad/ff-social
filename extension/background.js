@@ -62,7 +62,18 @@ async function run(tabId, func, args = []) {
 // ---------- funzioni iniettate nelle pagine LinkedIn ----------
 async function scrapeSearch() {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  for (let i = 0; i < 6; i++) { window.scrollBy(0, window.innerHeight * 0.9); await sleep(1600 + Math.random() * 1400); }
+  // la pagina di LinkedIn scorre dentro <main>, non nella finestra
+  const sc = [...document.querySelectorAll('main')].find((m) => m.scrollHeight > m.clientHeight + 50);
+  const count = () => [...document.querySelectorAll('[role=listitem]')].filter((li) => /^(Post nel feed|Feed post)/.test(li.innerText)).length;
+  let still = 0;
+  for (let i = 0; i < 14 && still < 3; i++) {
+    const before = count();
+    if (sc) sc.scrollBy(0, sc.clientHeight * 0.9); else window.scrollBy(0, window.innerHeight * 0.9);
+    await sleep(1600 + Math.random() * 1200);
+    const more = [...document.querySelectorAll('button')].find((b) => /altri risultati|more results/i.test(b.innerText));
+    if (more) { more.click(); await sleep(1500); }
+    still = count() === before ? still + 1 : 0;
+  }
   const num = (s) => { const m = String(s || '').replace(/\./g, '').match(/\d+/); return m ? Number(m[0]) : 0; };
   const ageH = (s) => { const m = String(s).match(/^(\d+)\s*(min|m|h|o|g|d|sett|w|mes)/i); if (!m) return null; const n = +m[1]; const u = m[2].toLowerCase(); return u.startsWith('m') && u !== 'mes' ? n / 60 : u === 'h' || u === 'o' ? n : u === 'g' || u === 'd' ? n * 24 : u.startsWith('s') || u === 'w' ? n * 168 : n * 720; };
   const out = [];
@@ -104,7 +115,7 @@ async function postComment(snippet, comment) {
   let li = null;
   for (let i = 0; i < 6 && !li; i++) {
     li = [...document.querySelectorAll('[role=listitem]')].find((x) => norm(x.innerText).includes(target));
-    if (!li) { window.scrollBy(0, window.innerHeight); await sleep(1500 + Math.random() * 1000); }
+    if (!li) { const sc = [...document.querySelectorAll('main')].find((m) => m.scrollHeight > m.clientHeight + 50); if (sc) sc.scrollBy(0, sc.clientHeight); else window.scrollBy(0, window.innerHeight); await sleep(1500 + Math.random() * 1000); }
   }
   if (!li) return { ok: false, error: 'Post non trovato nella pagina Attività dell\'autore' };
   li.scrollIntoView({ block: 'center' });
@@ -163,7 +174,13 @@ async function scan(want = 10) {
       const found = (posts || []).map((p) => ({ ...p, category: s.category }))
         .filter((p) => (p.age_hours == null || p.age_hours <= r.max_age_hours) && (p.reactions || 0) >= r.min_reactions);
       let saved = 0;
-      if (found.length) { const res = await api('/api/li/candidates', { method: 'POST', body: JSON.stringify({ posts: found }) }); saved = res.saved || 0; }
+      let why = '';
+      if (found.length) {
+        const res = await api('/api/li/candidates', { method: 'POST', body: JSON.stringify({ posts: found }) }); saved = res.saved || 0;
+        why = Object.entries(res.skipped || {}).map(([k, v]) => `${v} ${k}`).join(', ');
+      }
+      const pre = (posts || []).length - found.length;
+      if (pre) why = `${pre} vecchi o con poche reazioni${why ? `, ${why}` : ''}`;
       // follower degli autori appena salvati (scarta chi è fuori dai limiti)
       const need = saved ? await api('/api/li/need-followers') : [];
       const fl = [];
@@ -176,7 +193,7 @@ async function scan(want = 10) {
       if (fl.length) { const fr = await api('/api/li/followers', { method: 'POST', body: JSON.stringify({ list: fl }) }); removed = fr.removed || 0; }
       P.saved += Math.max(0, saved - removed);
       await progress(P);
-      await log(`🔎 "${s.keyword}": ${posts?.length || 0} letti, ${Math.max(0, saved - removed)} nuovi utili (totale ${P.saved}/${want})`);
+      await log(`🔎 "${s.keyword}": ${posts?.length || 0} letti, ${Math.max(0, saved - removed)} nuovi utili (totale ${P.saved}/${want})${why ? ` · scartati: ${why}${removed ? `, ${removed} per follower` : ''}` : ''}`);
       if (P.saved < want) await sleep(rnd(10000, 25000));
     }
     await chrome.storage.local.set({ lastScan: new Date().toISOString() });
