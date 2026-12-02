@@ -438,3 +438,7 @@ table.li-hist td { padding: 5px 6px; border-bottom: 1px solid var(--line-2); }
 .li-my > span { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .li-my textarea { min-height: 96px; margin-top: 6px; font-size: 13.5px; }
 .li-card .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.li-tones { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.li-tones > span { font-size: 11.5px; font-weight: 700; color: var(--muted); margin-right: 2px; }
+.li-tones .chip { font-size: 12px; padding: 4px 9px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; color: var(--ink); }
+.li-tones .chip:hover { border-color: #0A66C2; color: #0A66C2; }

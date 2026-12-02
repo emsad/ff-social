@@ -242,6 +242,34 @@ export function importLinkedin(text, postId) {
   return { post: postOut(saved), metrics: saved.metrics.linkedin, found: parsed.found };
 }
 
+/** Lavoro per l'estensione: post LinkedIn da rileggere (ultimi 30 gg, dati più vecchi di 20 h) + dashboard profilo. */
+export function linkedinAutoTodo() {
+  const H = 3600000;
+  const hist = DB.db.prepare("SELECT post_id, MAX(created_at) last FROM metrics_history WHERE channel='linkedin' GROUP BY post_id").all();
+  const last = Object.fromEntries(hist.map((h) => [h.post_id, new Date(h.last).getTime()]));
+  const posts = [];
+  for (const p of DB.listPosts({})) {
+    const r = p.results?.linkedin;
+    if (r?.status !== 'published' || !r.at || !r.id) continue;
+    const age = Date.now() - new Date(r.at).getTime();
+    if (age < 2 * H || age > 30 * 24 * H) continue;
+    if (last[p.id] && Date.now() - last[p.id] < 20 * H) continue;
+    posts.push({ id: p.id, title: p.title || `Post #${p.id}`, analytics_url: `https://www.linkedin.com/analytics/post-summary/${r.id}/` });
+  }
+  const prof = JSON.parse(DB.getSetting('li_profile', '{}') || '{}');
+  const profile = !prof.at || Date.now() - new Date(prof.at).getTime() > 20 * H;
+  return { posts, profile, profile_url: 'https://www.linkedin.com/dashboard/' };
+}
+
+export function importLinkedinProfile(text) {
+  const n = (label) => { const m = String(text).match(new RegExp(label + '[^\\n]*\\n+(?:\\s*vs[^\\n]*\\n+)?\\s*([\\d.,]+)', 'i')); return m ? Number(m[1].replace(/[.,]/g, '')) : null; };
+  const data = { followers: n('Follower totali') ?? n('Total followers'), profile_views_7d: n('Visitatori del profilo') ?? n('Profile viewers'), search_7d: n('Comparse nelle ricerche') ?? n('Search appearances'), impressions_7d: n('Impressioni del post') ?? n('Post impressions'), at: nowIso() };
+  if (data.followers == null) throw new HttpError(400, 'Follower non trovati nella dashboard');
+  E.saveFollowers('linkedin', data.followers);
+  DB.setSetting('li_profile', JSON.stringify(data));
+  return data;
+}
+
 /** Promemoria: statistiche LinkedIn da aggiornare a 1, 3 e 7 giorni + follower settimanali. */
 export function linkedinReminders() {
   const DAY = 86400000;

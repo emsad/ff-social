@@ -11,5 +11,6 @@ $('scan').onclick = async () => {
   $('scan').disabled = true; $('scan').textContent = 'Cerco… (qualche minuto, puoi chiudere)';
   chrome.runtime.sendMessage({ type: 'scan' }, () => { $('scan').disabled = false; $('scan').textContent = '🔎 Trova post adesso'; load(); });
 };
+$('stats').onclick = () => { $('stats').disabled = true; $('stats').textContent = 'Leggo le statistiche…'; chrome.runtime.sendMessage({ type: 'stats' }, (r) => { $('stats').disabled = false; $('stats').textContent = '📊 Aggiorna statistiche LinkedIn'; load(); }); };
 $('open').onclick = () => chrome.tabs.create({ url: 'https://social.fabiofregoni.com/#commenti' });
 setInterval(load, 3000); load();

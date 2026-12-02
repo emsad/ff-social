@@ -138,17 +138,33 @@ export async function addCandidates(list = []) {
   return res;
 }
 
-export async function draftOne(id) {
+export const TONES = {
+  curioso: 'Tono CURIOSO: parto da un dettaglio del post che mi incuriosisce davvero e faccio UNA domanda specifica all\'autore, che lo inviti a raccontare di più. Niente domande generiche.',
+  esperto: 'Tono ESPERTO/PROFESSIONALE: aggiungo un dato pratico, un metodo o un errore tipico che vedo nel mio lavoro su brand e siti. Concreto, sicuro, mai saccente.',
+  empatico: 'Tono EMPATICO: riconosco la fatica o la situazione che l\'autore descrive, la collego a un momento simile vissuto con un mio cliente. Caldo ma non sdolcinato.',
+  controcorrente: 'Tono CONTROCORRENTE: rispetto il post ma aggiungo una sfumatura diversa o un "sì, però…" ragionato, che apra una discussione. Mai polemico, mai offensivo.',
+  aneddoto: 'Tono ANEDDOTO: racconto in 2 frasi un episodio reale e specifico del mio lavoro (cliente, progetto, errore) che si collega al post, poi chiudo con una riflessione breve.',
+  breve: 'Tono BREVE: massimo 2 frasi, 200 caratteri. Una osservazione netta e personale, niente giri di parole.',
+};
+const NO_AI = `REGOLE ANTI-AI (obbligatorie, il commento deve sembrare scritto a mano da me sul telefono):
+- Niente trattini lunghi "—" o "–": uso punti e virgole.
+- Niente costruzioni "Non è X, è Y", niente elenchi di tre aggettivi, niente "Assolutamente", "Davvero interessante", "Spunto prezioso", "In un mondo in cui", "Fa riflettere", "Esattamente!".
+- Niente riassunto del post: chi legge l'ha appena letto.
+- Frasi di lunghezza diversa, qualche espressione parlata ("ti dico la verità", "mi è capitato proprio la settimana scorsa"), nessuna chiusura motivazionale.
+- Se chiudo con una domanda, deve essere specifica sul contenuto del post, a cui l'autore abbia voglia di rispondere, così la conversazione continua.`;
+
+export async function draftOne(id, tone) {
   const t = db.prepare('SELECT * FROM li_targets WHERE id = ?').get(id);
   if (!t) throw new HttpError(404, 'Post non trovato');
   const cfg = AI.config();
   if (!cfg.key) throw new Error('Chiave OpenRouter mancante (Connessioni)');
   const { style } = config();
-  const r = await AI.complete(cfg, `Scrivi il commento a un post LinkedIn.\n\nSTILE E REGOLE:\n${style}\n\nRispondi SOLO con JSON: {"comment":"…","note":"perché questo commento, max 12 parole","relevant":true|false}. relevant=false se il post non c'entra nulla con business, comunicazione, marketing, brand, siti o AI nel lavoro.`,
+  const toneTxt = TONES[tone] ? `\n\nTONO RICHIESTO:\n${TONES[tone]}` : '';
+  const r = await AI.complete({ ...cfg, temperature: 0.9 }, `Scrivi il commento a un post LinkedIn.\n\nSTILE E REGOLE:\n${style}${toneTxt}\n\n${NO_AI}\n\nRispondi SOLO con JSON: {"comment":"…","note":"perché questo commento, max 12 parole","relevant":true|false}. relevant=false se il post non c'entra nulla con business, comunicazione, marketing, brand, siti o AI nel lavoro.`,
     `Autore: ${t.author}${t.headline ? ` — ${t.headline}` : ''}${t.followers ? ` (${t.followers} follower)` : ''}\nCategoria target: ${t.category}\n\nPOST:\n"""${t.text}"""`);
-  const comment = String(r.comment || '').trim().slice(0, 1200);
+  const comment = String(r.comment || '').trim().replace(/\s*[—–]\s*/g, ', ').slice(0, 1200);
   db.prepare("UPDATE li_targets SET draft=?, draft_note=?, status=?, updated_at=? WHERE id=?")
-    .run(comment, `🤖 ${r.note || ''}`, r.relevant === false ? 'skipped' : 'ready', nowIso(), id);
+    .run(comment, `🤖 ${tone && TONES[tone] ? `[${tone}] ` : ''}${r.note || ''}`, r.relevant === false ? 'skipped' : 'ready', nowIso(), id);
   return getTarget(id);
 }
 

@@ -43,7 +43,7 @@ export async function complete(cfg, system, userMsg) {
       max_tokens: reasoning ? 4000 : 800,
       messages: [{ role: 'system', content: system }, { role: 'user', content: userMsg }],
     };
-    if (!reasoning) body.temperature = 0.4;
+    if (!reasoning) body.temperature = cfg.temperature ?? 0.4;
     if (reasoning) body.reasoning = { effort: 'minimal', exclude: true };
     if (jsonMode) body.response_format = { type: 'json_object' };
     const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {

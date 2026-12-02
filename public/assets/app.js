@@ -691,13 +691,14 @@ async function renderLiRadar() {
       if (ta && ['queue', 'save'].includes(act)) await api(`/api/li/targets/${id}`, { method: 'PUT', body: JSON.stringify({ draft: ta.value }) });
       if (act === 'queue') { await api(`/api/li/targets/${id}/queue`, { method: 'POST' }); toast('In coda: l\'estensione lo pubblica entro pochi minuti', 'ok'); }
       if (act === 'save') toast('Commento salvato');
-      if (act === 'regen') { await api(`/api/li/targets/${id}/regenerate`, { method: 'POST' }); toast('Nuova bozza pronta'); }
+      if (act === 'regen') { b.textContent = '…'; await api(`/api/li/targets/${id}/regenerate`, { method: 'POST', body: JSON.stringify({ tone: b.dataset.tone || '' }) }); toast('Nuova bozza pronta'); }
       if (act === 'skip') await api(`/api/li/targets/${id}/skip`, { method: 'POST' });
       if (act === 'restore') await api(`/api/li/targets/${id}/restore`, { method: 'POST' });
       S.status = await api('/api/status'); renderNavDots(); renderLiRadar();
     } catch (err) { toast(err.message, 'err'); b.disabled = false; }
   });
 }
+const LI_TONES = [['', '🎲 Come prima'], ['curioso', '🤔 Curioso'], ['esperto', '🎯 Esperto'], ['empatico', '🤝 Empatico'], ['controcorrente', '⚡ Controcorrente'], ['aneddoto', '📖 Aneddoto'], ['breve', '✂️ Breve']];
 function liCard(t) {
   const [lab, stc] = LI_ST[t.status] || [t.status, 'draft'];
   const editable = ['new', 'ready', 'error'].includes(t.status);
@@ -715,9 +716,10 @@ function liCard(t) {
       ${editable ? `<textarea>${esc(t.draft || '')}</textarea>` : `<div class="sent">${esc(t.draft || '—')}</div>`}
       ${t.error ? `<p class="helper" style="color:var(--st-failed)">⚠️ ${esc(t.error)}</p>` : ''}
     </div>
+    ${editable ? `<div class="li-tones"><span>↻ Rigenera</span>${LI_TONES.map(([k, l]) => `<button class="chip" data-la="regen" data-tone="${k}">${l}</button>`).join('')}</div>` : ''}
     <div class="actions">
       ${editable && t.draft ? `<button class="btn btn-sm btn-primary" data-la="queue">${ICON.send} Pubblica su LinkedIn</button>` : ''}
-      ${editable ? `<button class="btn btn-sm" data-la="regen">↻ Rigenera</button><button class="btn btn-sm btn-ghost" data-la="save">Salva</button><button class="btn btn-sm btn-ghost btn-danger" data-la="skip">Scarta</button>` : ''}
+      ${editable ? `<button class="btn btn-sm btn-ghost" data-la="save">Salva</button><button class="btn btn-sm btn-ghost btn-danger" data-la="skip">Scarta</button>` : ''}
       ${t.status === 'skipped' ? '<button class="btn btn-sm" data-la="restore">Ripristina</button>' : ''}
       <a class="btn btn-sm btn-ghost" href="${esc(t.url)}" target="_blank" style="margin-left:auto">Apri ↗</a>
     </div></div>`;

@@ -117,6 +117,8 @@ async function postComment(snippet, comment) {
   return norm(li.innerText).includes(norm(comment).slice(0, 40)) ? { ok: true } : { ok: false, error: 'Inviato ma non vedo il commento: controlla sul post' };
 }
 
+function pageText() { return (document.querySelector('main') || document.body).innerText; }
+
 // ---------- azioni ----------
 let busy = false;
 // il service worker si spegne dopo 30 s di inattività: durante i lavori lunghi lo tengo sveglio
@@ -154,6 +156,30 @@ async function scan() {
   } catch (e) { await log(`⚠️ ${e.message}`); return e.message; } finally { busy = false; keepAlive(false); }
 }
 
+// statistiche dei miei post e del profilo, una volta ogni ~20 h
+async function syncStats(force = false) {
+  if (busy) return 'occupato';
+  const { token, lastStats } = await chrome.storage.local.get({ token: '', lastStats: null });
+  if (!token) return 'token mancante';
+  if (!force && lastStats && Date.now() - new Date(lastStats).getTime() < 3 * 3600000) return 'già fatto';
+  busy = true; keepAlive(true);
+  try {
+    const todo = await api('/api/li/stats-todo');
+    if (todo.profile) {
+      const t = await withTab(todo.profile_url, (tabId) => run(tabId, pageText), { waitMs: rnd(4000, 6000) }).catch(() => null);
+      if (t) { const r = await api('/api/li/profile', { method: 'POST', body: JSON.stringify({ text: t }) }).catch((e) => ({ error: e.message })); await log(r.error ? `⚠️ profilo: ${r.error}` : `📊 profilo: ${r.followers} follower`); }
+      await sleep(rnd(5000, 12000));
+    }
+    for (const p of todo.posts.slice(0, 8)) {
+      const t = await withTab(p.analytics_url, (tabId) => run(tabId, pageText), { waitMs: rnd(4000, 7000) }).catch(() => null);
+      if (t) { const r = await api('/api/linkedin/import', { method: 'POST', body: JSON.stringify({ text: t, post_id: p.id }) }).catch((e) => ({ error: e.message })); await log(r.error ? `⚠️ ${p.title}: ${r.error}` : `📊 ${p.title}: ${r.metrics?.impressions ?? '?'} impressioni`); }
+      await sleep(rnd(6000, 15000));
+    }
+    await chrome.storage.local.set({ lastStats: new Date().toISOString() });
+    return `ok: ${todo.posts.length} post${todo.profile ? ' + profilo' : ''}`;
+  } catch (e) { await log(`⚠️ statistiche: ${e.message}`); return e.message; } finally { busy = false; keepAlive(false); }
+}
+
 async function postNext() {
   if (busy) return;
   const { posting, token } = await settings();
@@ -178,10 +204,12 @@ async function postNext() {
   } finally { busy = false; keepAlive(false); }
 }
 
-chrome.runtime.onInstalled.addListener(() => chrome.alarms.create('poll', { periodInMinutes: 1 }));
-chrome.runtime.onStartup.addListener(() => chrome.alarms.create('poll', { periodInMinutes: 1 }));
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'poll') postNext(); });
+const setup = () => { chrome.alarms.create('poll', { periodInMinutes: 1 }); chrome.alarms.create('stats', { delayInMinutes: 1, periodInMinutes: 60 }); };
+chrome.runtime.onInstalled.addListener(setup);
+chrome.runtime.onStartup.addListener(setup);
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'poll') postNext(); if (a.name === 'stats') syncStats(); });
 chrome.runtime.onMessage.addListener((msg, _s, reply) => {
   if (msg.type === 'scan') { scan().then(reply); return true; }
+  if (msg.type === 'stats') { syncStats(true).then(reply); return true; }
   if (msg.type === 'postNow') { postNext().then(() => reply('ok')); return true; }
 });
