@@ -148,10 +148,12 @@ export const TONES = {
 };
 const NO_AI = `REGOLE ANTI-AI (obbligatorie, il commento deve sembrare scritto a mano da me sul telefono):
 - Niente trattini lunghi "—" o "–": uso punti e virgole.
-- Niente costruzioni "Non è X, è Y", niente elenchi di tre aggettivi, niente "Assolutamente", "Davvero interessante", "Spunto prezioso", "In un mondo in cui", "Fa riflettere", "Esattamente!".
-- Niente riassunto del post: chi legge l'ha appena letto.
-- Frasi di lunghezza diversa, qualche espressione parlata ("ti dico la verità", "mi è capitato proprio la settimana scorsa"), nessuna chiusura motivazionale.
-- Se chiudo con una domanda, deve essere specifica sul contenuto del post, a cui l'autore abbia voglia di rispondere, così la conversazione continua.`;
+- Niente costruzioni "Non è X, è Y", niente elenchi di tre aggettivi.
+- Frasi vietate: "Assolutamente", "Davvero interessante", "Spunto prezioso", "In un mondo in cui", "Fa riflettere", "Esattamente!", "Ti dico la verità", "Mi colpisce", "Mi interessa capire il tuo punto di vista", "Che ne pensi?", "Grazie per aver condiviso".
+- Non aprire ripetendo o parafrasando il post ("Parli di…", "Hai ragione quando dici…"): chi legge l'ha appena letto. Entra subito nel mio punto.
+- Frasi di lunghezza diversa, tono parlato e naturale, nessuna chiusura motivazionale.
+- Se chiudo con una domanda, deve essere specifica sul contenuto del post, a cui l'autore abbia voglia di rispondere, così la conversazione continua.
+- MAI inventare fatti, dati, percentuali, nomi di aziende, prodotti, personaggi o episodi. Se citi un brand o un esempio deve essere reale e famoso; se non sei sicuro, parla della mia esperienza da designer in modo generico ("un cliente", "un'azienda che seguo").`;
 
 export async function draftOne(id, tone) {
   const t = db.prepare('SELECT * FROM li_targets WHERE id = ?').get(id);
