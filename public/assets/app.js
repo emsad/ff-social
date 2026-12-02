@@ -724,9 +724,9 @@ async function renderLiRadar() {
   const d = await api(`/api/li/targets?status=${S.liFilter}&days=${S.liFilter === 'posted' ? 30 : 3}`);
   const st = d.stats;
   const head = `<div class="li-head"><div><b>${st.posted_today}/${st.daily_limit}</b> commenti pubblicati oggi · <b>${st.ready || 0}</b> da approvare · <b>${(st.queued || 0) + (st.posting || 0)}</b> in coda</div>
-    <span class="muted">I post li trova l'estensione <b>FF Radar</b> (icona in Chrome → "Trova post adesso"). Quando premi "Pubblica", il commento esce da solo entro pochi minuti, rispettando pause e limiti di sicurezza.</span></div>`;
+    <span class="muted">I post li trova l'estensione <b>FF Radar</b> (icona in Chrome → scegli quanti post e clicca "Trova post"). Quando premi "Pubblica", il commento esce da solo entro pochi minuti, rispettando pause e limiti di sicurezza.</span></div>`;
   if (!d.targets.length) {
-    $('#content').innerHTML = head + `<div class="empty"><b>${S.liFilter === 'todo' ? 'Nessun post da commentare' : 'Niente qui'}</b>${S.liFilter === 'todo' ? 'Apri l\'estensione FF Radar in Chrome e clicca "Trova post adesso". Se non l\'hai ancora installata: Connessioni → Radar LinkedIn.' : ''}</div>`;
+    $('#content').innerHTML = head + `<div class="empty"><b>${S.liFilter === 'todo' ? 'Nessun post da commentare' : 'Niente qui'}</b>${S.liFilter === 'todo' ? 'Apri l\'estensione FF Radar in Chrome e scegli quanti post vuoi e clicca "Trova post". Se non l\'hai ancora installata: Connessioni → Radar LinkedIn.' : ''}</div>`;
     return;
   }
   const byDay = {};

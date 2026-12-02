@@ -15,7 +15,9 @@ small{color:#777}
 <label>Token FF Social</label>
 <input type="password" id="token" placeholder="Incolla il token (da Connessioni → MCP)">
 <div class="row"><input type="checkbox" id="posting"><span>Pubblica in automatico i commenti che approvo</span></div>
-<button id="scan">🔎 Trova post adesso</button>
+<label>Quanti post nuovi vuoi trovare?</label>
+<div class="row" style="margin-top:0"><input type="number" id="want" min="1" max="30" value="10" style="width:70px;padding:7px 9px;border:1px solid #ddd;border-radius:8px"><button id="scan" style="margin:0;flex:1">🔎 Trova post</button></div>
+<div id="prog" style="display:none;margin-top:8px"><div style="height:8px;background:#eee;border-radius:5px;overflow:hidden"><div id="bar" style="height:100%;width:0;background:#0A66C2;transition:width .4s"></div></div><small id="progTxt"></small></div>
 <button id="stats" class="sec">📊 Aggiorna statistiche LinkedIn</button>
 <button id="open" class="sec">Apri i commenti in FF Social</button>
 <small id="last"></small>

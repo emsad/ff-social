@@ -36,6 +36,24 @@ async function withTab(url, fn, { waitMs = 6000 } = {}) {
     chrome.tabs.remove(tab.id).catch(() => {});
   }
 }
+// per scrivere il commento serve una pagina visibile: in una scheda in background LinkedIn non apre l'editor.
+// apro una piccola finestra a parte, senza togliere il focus a quella su cui lavori, e la chiudo appena finito.
+async function withWindow(url, fn, { waitMs = 6000 } = {}) {
+  const w = await chrome.windows.create({ url, focused: false, type: 'normal', width: 1000, height: 900, left: 40, top: 40 });
+  const tabId = w.tabs[0].id;
+  try {
+    await new Promise((resolve) => {
+      const t = setTimeout(resolve, 25000);
+      const l = (id, info) => { if (id === tabId && info.status === 'complete') { clearTimeout(t); chrome.tabs.onUpdated.removeListener(l); resolve(); } };
+      chrome.tabs.onUpdated.addListener(l);
+    });
+    await sleep(waitMs);
+    return await fn(tabId);
+  } finally {
+    await sleep(rnd(1500, 3000));
+    chrome.windows.remove(w.id).catch(() => {});
+  }
+}
 async function run(tabId, func, args = []) {
   const [r] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
   return r?.result;
@@ -44,7 +62,7 @@ async function run(tabId, func, args = []) {
 // ---------- funzioni iniettate nelle pagine LinkedIn ----------
 async function scrapeSearch() {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  for (let i = 0; i < 3; i++) { window.scrollBy(0, window.innerHeight * 0.9); await sleep(1800 + Math.random() * 1500); }
+  for (let i = 0; i < 6; i++) { window.scrollBy(0, window.innerHeight * 0.9); await sleep(1600 + Math.random() * 1400); }
   const num = (s) => { const m = String(s || '').replace(/\./g, '').match(/\d+/); return m ? Number(m[0]) : 0; };
   const ageH = (s) => { const m = String(s).match(/^(\d+)\s*(min|m|h|o|g|d|sett|w|mes)/i); if (!m) return null; const n = +m[1]; const u = m[2].toLowerCase(); return u.startsWith('m') && u !== 'mes' ? n / 60 : u === 'h' || u === 'o' ? n : u === 'g' || u === 'd' ? n * 24 : u.startsWith('s') || u === 'w' ? n * 168 : n * 720; };
   const out = [];
@@ -96,7 +114,7 @@ async function postComment(snippet, comment) {
     const btn = [...li.querySelectorAll('button')].find((b) => /^(commenta|comment)$/i.test((b.getAttribute('aria-label') || '').trim()));
     if (!btn) return { ok: false, error: 'Pulsante Commenta non trovato' };
     btn.click();
-    for (let i = 0; i < 10 && !ed; i++) { await sleep(500); ed = li.querySelector('[contenteditable="true"][role="textbox"]'); }
+    for (let i = 0; i < 20 && !ed; i++) { await sleep(500); ed = li.querySelector('[contenteditable="true"][role="textbox"]'); }
   }
   if (!ed) return { ok: false, error: 'Editor del commento non trovato' };
   ed.focus();
@@ -125,35 +143,47 @@ let busy = false;
 let keep = null;
 const keepAlive = (on) => { if (on && !keep) keep = setInterval(() => chrome.runtime.getPlatformInfo(() => {}), 20000); if (!on && keep) { clearInterval(keep); keep = null; } };
 
-async function scan() {
-  if (busy) return 'occupato';
+async function progress(p) { await chrome.storage.local.set({ scanProgress: p }); }
+
+// cerca finché non ha trovato `want` post nuovi (o ha fatto tutte le ricerche disponibili)
+async function scan(want = 10) {
+  if (busy) return 'occupato: sto già lavorando, riprova tra poco';
   busy = true; keepAlive(true);
+  const P = { want, saved: 0, searches: 0, total: 0, running: true, started: new Date().toISOString(), last: '' };
   try {
     const cfg = await api('/api/li/config');
-    const searches = cfg.searches.sort(() => Math.random() - 0.5).slice(0, 6);
-    let found = [];
-    for (const s of searches) {
-      const posts = await withTab(s.url, (tabId) => run(tabId, scrapeSearch), { waitMs: rnd(5000, 8000) }).catch(() => []);
-      found.push(...(posts || []).map((p) => ({ ...p, category: s.category })));
-      await log(`🔎 "${s.keyword}": ${posts?.length || 0} post`);
-      await sleep(rnd(15000, 35000));
-    }
+    const list = cfg.searches.sort(() => Math.random() - 0.5);
+    const maxSearches = Math.min(list.length, Math.max(6, want * 2));
+    P.total = maxSearches; await progress(P);
     const r = cfg.rules;
-    found = found.filter((p) => (p.age_hours == null || p.age_hours <= r.max_age_hours) && (p.reactions || 0) >= r.min_reactions);
-    const res = await api('/api/li/candidates', { method: 'POST', body: JSON.stringify({ posts: found }) });
-    await log(`📥 inviati ${found.length}, salvati ${res.saved}`);
-    // follower degli autori nuovi (max 10, con pause)
-    const need = await api('/api/li/need-followers');
-    const list = [];
-    for (const n of need) {
-      const f = await withTab(n.activity_url, (tabId) => run(tabId, readFollowers), { waitMs: rnd(4000, 7000) }).catch(() => null);
-      if (f != null) list.push({ author_url: n.author_url, followers: f });
-      await sleep(rnd(8000, 20000));
+    for (const s of list.slice(0, maxSearches)) {
+      if (P.saved >= want) break;
+      P.searches++; P.last = s.keyword; await progress(P);
+      const posts = await withTab(s.url, (tabId) => run(tabId, scrapeSearch), { waitMs: rnd(5000, 8000) }).catch(() => []);
+      const found = (posts || []).map((p) => ({ ...p, category: s.category }))
+        .filter((p) => (p.age_hours == null || p.age_hours <= r.max_age_hours) && (p.reactions || 0) >= r.min_reactions);
+      let saved = 0;
+      if (found.length) { const res = await api('/api/li/candidates', { method: 'POST', body: JSON.stringify({ posts: found }) }); saved = res.saved || 0; }
+      // follower degli autori appena salvati (scarta chi è fuori dai limiti)
+      const need = saved ? await api('/api/li/need-followers') : [];
+      const fl = [];
+      for (const n of need) {
+        const f = await withTab(n.activity_url, (tabId) => run(tabId, readFollowers), { waitMs: rnd(4000, 6000) }).catch(() => null);
+        if (f != null) fl.push({ author_url: n.author_url, followers: f });
+        await sleep(rnd(5000, 12000));
+      }
+      let removed = 0;
+      if (fl.length) { const fr = await api('/api/li/followers', { method: 'POST', body: JSON.stringify({ list: fl }) }); removed = fr.removed || 0; }
+      P.saved += Math.max(0, saved - removed);
+      await progress(P);
+      await log(`🔎 "${s.keyword}": ${posts?.length || 0} letti, ${Math.max(0, saved - removed)} nuovi utili (totale ${P.saved}/${want})`);
+      if (P.saved < want) await sleep(rnd(10000, 25000));
     }
-    if (list.length) { const fr = await api('/api/li/followers', { method: 'POST', body: JSON.stringify({ list }) }); await log(`👥 follower letti: ${list.length}, scartati ${fr.removed}`); }
     await chrome.storage.local.set({ lastScan: new Date().toISOString() });
-    return `ok: ${res.saved} nuovi`;
-  } catch (e) { await log(`⚠️ ${e.message}`); return e.message; } finally { busy = false; keepAlive(false); }
+    const msg = P.saved >= want ? `✅ trovati ${P.saved} post nuovi` : `trovati ${P.saved} su ${want}: le ricerche di oggi sono finite (riprova più tardi o allarga i filtri)`;
+    await log(msg);
+    return msg;
+  } catch (e) { await log(`⚠️ ${e.message}`); return e.message; } finally { P.running = false; await progress(P); busy = false; keepAlive(false); }
 }
 
 // statistiche dei miei post e del profilo, una volta ogni ~20 h
@@ -191,7 +221,7 @@ async function postNext() {
     if (!r.item) return;
     item = r.item;
     await log(`✍️ commento a ${item.author}…`);
-    const res = await withTab(item.activity_url || item.url, async (tabId) => {
+    const res = await withWindow(item.activity_url || item.url, async (tabId) => {
       const followers = await run(tabId, readFollowers).catch(() => null);
       const out = await run(tabId, postComment, [item.snippet, item.comment]);
       return { ...(out || { ok: false, error: 'nessuna risposta dalla pagina' }), followers };
@@ -209,7 +239,7 @@ chrome.runtime.onInstalled.addListener(setup);
 chrome.runtime.onStartup.addListener(setup);
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'poll') postNext(); if (a.name === 'stats') syncStats(); });
 chrome.runtime.onMessage.addListener((msg, _s, reply) => {
-  if (msg.type === 'scan') { scan().then(reply); return true; }
+  if (msg.type === 'scan') { scan(Number(msg.want) || 10).then(reply); return true; }
   if (msg.type === 'stats') { syncStats(true).then(reply); return true; }
   if (msg.type === 'postNow') { postNext().then(() => reply('ok')); return true; }
 });
