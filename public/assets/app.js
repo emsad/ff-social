@@ -1235,7 +1235,7 @@ function openPicker(channel) {
 
 // ---------------- anteprime ----------------
 function fmtText(t, cls) {
-  return esc(t).replace(/(#[\p{L}\p{N}_]+)/gu, `<span class="tag">$1</span>`).replace(/(@[\w.]+)/g, `<span class="tag">$1</span>`);
+  return esc(t).replace(/(?<!&)(#[\p{L}\p{N}_]+)/gu, `<span class="tag">$1</span>`).replace(/(@[\w.]+)/g, `<span class="tag">$1</span>`);
 }
 function account(c) {
   const a = S.status?.connections?.[c] || {};
