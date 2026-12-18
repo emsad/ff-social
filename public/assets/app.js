@@ -369,7 +369,7 @@ S.statsDays = S.statsDays || 30; S.statsCh = S.statsCh || 'all'; S.statsSort = S
 
 async function renderStats() {
   $('#topbar').innerHTML = `<h1>Statistiche</h1><div class="spacer"></div>
-    <div class="seg">${[['all', 'Tutti'], ['linkedin', 'LinkedIn'], ['instagram', 'Instagram'], ['threads', 'Threads'], ['youtube', 'YouTube']].map(([k, l]) => `<button data-sc="${k}" class="${S.statsCh === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg">${[['all', 'Tutti'], ['linkedin', 'LinkedIn'], ['instagram', 'Instagram'], ['threads', 'Threads'], ['youtube', 'YouTube'], ['tiktok', 'TikTok']].map(([k, l]) => `<button data-sc="${k}" class="${S.statsCh === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="seg">${[[7, '7 giorni'], [30, '30 giorni'], [90, '90 giorni']].map(([k, l]) => `<button data-sd="${k}" class="${S.statsDays === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <button class="btn" id="statsRefresh">↻ Aggiorna ora</button>`;
   $$('[data-sc]').forEach((b) => b.onclick = () => { S.statsCh = b.dataset.sc; renderStats(); });
@@ -377,6 +377,7 @@ async function renderStats() {
   $('#statsRefresh').onclick = async (e) => { e.currentTarget.disabled = true; e.currentTarget.textContent = 'Aggiorno…'; try { await api('/api/stats/refresh', { method: 'POST' }); toast('Statistiche aggiornate', 'ok'); } catch (err) { toast(err.message, 'err'); } renderStats(); };
   killCharts();
   if (S.statsCh === 'youtube') return renderYouTubeStats();
+  if (S.statsCh === 'tiktok') return renderTikTokStats();
   $('#content').innerHTML = '<div class="empty">Carico le statistiche…</div>';
   const [d, liRem] = await Promise.all([api(`/api/stats?days=${S.statsDays}`), api('/api/linkedin/reminders')]);
   S.liReminders = liRem;
@@ -617,6 +618,47 @@ async function renderYouTubeStats() {
       { type: 'line', label: '% vista', data: ch.map((v) => v.analytics?.averageViewPercentage != null ? Math.round(v.analytics.averageViewPercentage) : null), borderColor: '#13A15B', backgroundColor: '#13A15B', yAxisID: 'y1', tension: .3, spanGaps: true },
     ] }, options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true }, y1: { min: 0, position: 'right', grid: { drawOnChartArea: false }, ticks: { callback: (x) => `${x}%` } }, x: { grid: { display: false }, ticks: { display: ch.length < 20 } } } } }));
   }
+}
+
+// ---------------- TikTok (numeri letti da TikTok Studio) ----------------
+async function renderTikTokStats() {
+  $('#content').innerHTML = '<div class="empty">Carico TikTok…</div>';
+  const d = await api(`/api/tiktok?days=${S.statsDays}`);
+  const v = d.videos;
+  if (!v.length) { $('#content').innerHTML = '<div class="empty"><b>Nessun dato TikTok ancora</b>TikTok non dà le statistiche via API a questo account: i numeri li legge Claude da TikTok Studio nel browser e li salva qui, di solito due volte a settimana.</div>'; return; }
+  const sum = (f) => v.reduce((a, x) => a + (f(x) || 0), 0);
+  const wavg = (k) => { const w = v.filter((x) => x[k] != null); const tv = w.reduce((a, x) => a + (x.views || 0), 0); return w.length ? w.reduce((a, x) => a + x[k] * (x.views || 0), 0) / Math.max(1, tv) : null; };
+  const fy = wavg('for_you_pct'), full = wavg('full_watch_pct'), nv = wavg('new_viewers_pct');
+  const fol = d.followers; const folNow = fol.length ? fol[fol.length - 1].count : null; const folDelta = fol.length > 1 ? folNow - fol[0].count : null;
+  const good = (x, g, b) => x == null ? '' : x >= g ? 'good' : x < b ? 'bad' : '';
+  S.ttSort = S.ttSort || 'date';
+  const key = { date: (x) => x.published_at || '', views: (x) => x.views || 0, full: (x) => x.full_watch_pct ?? -1, fy: (x) => x.for_you_pct ?? -1, fol: (x) => x.followers_gained ?? -1 }[S.ttSort];
+  const rows = v.slice().sort((a, b) => (key(b) > key(a) ? 1 : key(b) < key(a) ? -1 : 0));
+  const last = v.map((x) => x.read_at).sort().pop();
+  $('#content').innerHTML = `<div class="stats">
+    <div class="newp">
+      <div class="newp-main"><span>🎵 TikTok · visualizzazioni da "Per te"</span><b class="${good(fy, 60, 30)}">${fy != null ? Math.round(fy) + '%' : '–'}</b><small>${nv != null ? `${Math.round(nv)}% di spettatori nuovi · ` : ''}"Per te" vuol dire che TikTok ti mostra a persone che non ti seguono</small></div>
+      <div class="newp-main"><span>⏱ Guardato fino alla fine</span><b class="${good(full, 40, 15)}">${full != null ? Math.round(full) + '%' : '–'}</b><small>Media pesata sulle visualizzazioni</small></div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span>Follower</span><b>${folNow != null ? nf(folNow) : '–'}</b><small>${folDelta != null ? `${folDelta >= 0 ? '+' : ''}${nf(folDelta)} nel periodo` : ''}</small></div>
+      <div class="kpi"><span>Video</span><b>${v.length}</b><small>nel periodo</small></div>
+      <div class="kpi"><span>Visualizzazioni</span><b>${nf(sum((x) => x.views))}</b><small>${nf(Math.round(sum((x) => x.views) / v.length))} di media</small></div>
+      <div class="kpi"><span>Interazioni</span><b>${nf(sum((x) => (x.likes || 0) + (x.comments || 0) + (x.shares || 0) + (x.saves || 0)))}</b><small>Mi piace, commenti, condivisioni, salvataggi</small></div>
+    </div>
+    <div class="chart-card wide"><h3>Tutti i video</h3>
+      <div class="table-wrap"><table class="stats"><thead><tr><th>Video</th>
+        ${[['date', 'Uscita'], ['views', 'Visual.'], ['full', 'Fino alla fine'], ['fy', 'Da Per te'], ['fol', 'Follower +']].map(([k, l]) => `<th class="num ${S.ttSort === k ? 'sorted' : ''}" data-ts="${k}">${l}</th>`).join('')}<th class="num">Tempo medio</th><th class="num">Mi piace</th><th class="num">Comm.</th><th class="num">Cond.</th><th class="num">Salv.</th></tr></thead>
+        <tbody>${rows.map((x) => `<tr><td><a href="${esc(x.url)}" target="_blank">${esc(x.title || x.id)}</a></td>
+          <td class="num">${x.published_at ? fmt(isoToLocal(x.published_at).date, { day: 'numeric', month: 'short' }) + ' ' + isoToLocal(x.published_at).time : '–'}</td>
+          <td class="num">${nf(x.views || 0)}</td>
+          <td class="num ${good(x.full_watch_pct, 40, 15)}">${x.full_watch_pct != null ? Math.round(x.full_watch_pct) + '%' : '–'}</td>
+          <td class="num ${good(x.for_you_pct, 60, 30)}">${x.for_you_pct != null ? Math.round(x.for_you_pct) + '%' : '–'}</td>
+          <td class="num">${x.followers_gained != null ? '+' + nf(x.followers_gained) : '–'}</td>
+          <td class="num">${ytDur(x.avg_watch_s)}</td><td class="num">${nf(x.likes || 0)}</td><td class="num">${nf(x.comments || 0)}</td><td class="num">${nf(x.shares || 0)}</td><td class="num">${nf(x.saves || 0)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="helper">Numeri letti da TikTok Studio${last ? `, ultimo aggiornamento ${fmt(isoToLocal(last).date, { day: 'numeric', month: 'short' })} alle ${isoToLocal(last).time}` : ''}.</p>
+    </div></div>`;
+  $$('[data-ts]').forEach((th) => th.onclick = () => { S.ttSort = th.dataset.ts; renderTikTokStats(); });
 }
 
 function newPeopleHtml(NW, withNew, topNew, IGS, igSplit, chs) {

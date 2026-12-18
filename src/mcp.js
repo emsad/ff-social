@@ -2,6 +2,7 @@ import * as DB from './db.js';
 import * as S from './posts.js';
 import * as E from './engage.js';
 import * as YT from './youtube.js';
+import * as TT from './tiktok.js';
 import { localToUtcIso, utcToLocal, HttpError } from './util.js';
 
 const SUPPORTED = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -64,6 +65,8 @@ const TOOLS = [
   { name: 'promemoria_linkedin', description: 'Post LinkedIn di cui aggiornare le statistiche (1, 3, 7 giorni) e follower da aggiornare.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
   { name: 'statistiche_linkedin', description: 'Salva le statistiche di un post LinkedIn lette a mano da Fabio (LinkedIn non le dà via API).', inputSchema: { type: 'object', properties: { id: { type: 'integer' }, impressioni: { type: 'integer' }, reazioni: { type: 'integer' }, commenti: { type: 'integer' }, condivisioni: { type: 'integer' } }, required: ['id'] } },
   { name: 'statistiche_youtube', description: 'Statistiche dei video YouTube (caricati a mano in YouTube Studio): visualizzazioni, percentuale media vista, durata media, iscritti guadagnati, quota di spettatori non iscritti. Con aggiorna=true rilegge prima i dati da YouTube.', inputSchema: { type: 'object', properties: { giorni: { type: 'integer', description: 'default 30' }, aggiorna: { type: 'boolean' } } }, annotations: { readOnlyHint: true } },
+  { name: 'salva_statistiche_tiktok', description: 'Salva i numeri dei video TikTok letti da TikTok Studio (TikTok non ha API per questo account). Un elemento per video; i campi non letti si lasciano vuoti e restano quelli di prima. Facoltativo: follower attuali del profilo.', inputSchema: { type: 'object', properties: { follower: { type: 'integer' }, video: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'ID del video (numero nell\'URL)' }, url: { type: 'string' }, titolo: { type: 'string' }, pubblicato: { type: 'string', description: 'AAAA-MM-GG HH:MM ora italiana' }, durata_s: { type: 'number' }, visualizzazioni: { type: 'integer' }, mi_piace: { type: 'integer' }, commenti: { type: 'integer' }, condivisioni: { type: 'integer' }, salvataggi: { type: 'integer' }, tempo_medio_s: { type: 'number' }, visto_fino_alla_fine_pct: { type: 'number' }, da_per_te_pct: { type: 'number', description: '% di visualizzazioni dalla pagina Per te' }, nuovi_spettatori_pct: { type: 'number' }, follower_guadagnati: { type: 'integer' } } } } }, required: ['video'] } },
+  { name: 'statistiche_tiktok', description: 'Numeri dei video TikTok salvati (letti da TikTok Studio).', inputSchema: { type: 'object', properties: { giorni: { type: 'integer', description: 'default 30' } } }, annotations: { readOnlyHint: true } },
   { name: 'aggiorna_metriche', description: 'Aggiorna le metriche di un post pubblicato (Instagram e Threads: views, like, commenti, condivisioni…).', inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] } },
 ];
 
@@ -183,6 +186,12 @@ async function callTool(name, a = {}) {
       const v = YT.listVideos(a.giorni || 30);
       return { video: v.map((x) => ({ titolo: x.title, stato: x.privacy, uscita: x.published_at ? utcToLocal(x.published_at) : null, short: !!x.is_short, durata_s: x.duration_s, visualizzazioni: x.views, mi_piace: x.likes, commenti: x.comments, percentuale_vista: x.analytics?.averageViewPercentage ?? null, durata_media_s: x.analytics?.averageViewDuration ?? null, iscritti_guadagnati: x.analytics?.subscribersGained ?? null, non_iscritti_pct: x.analytics?.unsub_pct ?? null, link: `https://youtube.com/shorts/${x.id}` })) };
     }
+    case 'salva_statistiche_tiktok': {
+      const r = TT.saveVideos((a.video || []).map((v) => ({ id: v.id, url: v.url, title: v.titolo, published_at: v.pubblicato ? localToUtcIso(v.pubblicato) : undefined, duration_s: v.durata_s, views: v.visualizzazioni, likes: v.mi_piace, comments: v.commenti, shares: v.condivisioni, saves: v.salvataggi, avg_watch_s: v.tempo_medio_s, full_watch_pct: v.visto_fino_alla_fine_pct, for_you_pct: v.da_per_te_pct, new_viewers_pct: v.nuovi_spettatori_pct, followers_gained: v.follower_guadagnati })));
+      if (a.follower != null) E.saveFollowers('tiktok', Number(a.follower));
+      return r;
+    }
+    case 'statistiche_tiktok': return { video: TT.listVideos(a.giorni || 30).map((x) => ({ ...x, pubblicato: x.published_at ? utcToLocal(x.published_at) : null, history: undefined })) };
     case 'aggiorna_metriche': return (await S.refreshMetrics(a.id)).metrics;
     default: throw new HttpError(404, `Strumento sconosciuto: ${name}`);
   }

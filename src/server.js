@@ -9,6 +9,7 @@ import * as LI from './linkedin.js';
 import * as IG from './instagram.js';
 import * as TH from './threads.js';
 import * as YT from './youtube.js';
+import * as TT from './tiktok.js';
 import { handleMcp } from './mcp.js';
 import * as E from './engage.js';
 import * as AI from './ai.js';
@@ -236,6 +237,8 @@ async function route(req, res) {
   mm = p.match(/^\/api\/disconnect\/(linkedin|instagram|threads|youtube)$/);
   if (mm && m === 'POST') { DB.deleteToken(mm[1]); if (mm[1] === 'youtube') YT.disconnect(); return send(res, 200, { ok: true }); }
   if (p === '/api/youtube' && m === 'GET') return send(res, 200, { connected: YT.status().connected, videos: YT.listVideos(Math.min(365, Number(url.searchParams.get('days') || 90))), followers: E.listFollowers(Math.min(365, Number(url.searchParams.get('days') || 90)) + 1).filter((x) => x.channel === 'youtube') });
+  if (p === '/api/tiktok' && m === 'GET') { const dd = Math.min(365, Number(url.searchParams.get('days') || 90)); return send(res, 200, { videos: TT.listVideos(dd), followers: E.listFollowers(dd + 1).filter((x) => x.channel === 'tiktok') }); }
+  if (p === '/api/tiktok' && m === 'POST') { const b = await readJson(req); const r = TT.saveVideos(b.videos); if (Number(b.followers) >= 0 && b.followers !== null && b.followers !== undefined) E.saveFollowers('tiktok', Number(b.followers)); return send(res, 200, r); }
   if (p === '/api/youtube/refresh' && m === 'POST') return send(res, 200, await YT.tick({ force: true }));
 
   if (p === '/api/posts') {
@@ -317,7 +320,7 @@ async function route(req, res) {
   if (p === '/api/stats/refresh' && m === 'POST') { const r = await E.tick({ force: true }); r.followers = await E.snapshotFollowers(); r.youtube = await YT.tick({ force: true }).catch((e) => e.message); return send(res, 200, r); }
   if (p === '/api/followers' && m === 'POST') {
     const b = await readJson(req);
-    if (!['linkedin', 'instagram', 'threads', 'youtube'].includes(b.channel) || !(Number(b.count) >= 0)) throw new HttpError(400, 'Dati follower non validi');
+    if (!['linkedin', 'instagram', 'threads', 'youtube', 'tiktok'].includes(b.channel) || !(Number(b.count) >= 0)) throw new HttpError(400, 'Dati follower non validi');
     E.saveFollowers(b.channel, Number(b.count), b.date || undefined, true);
     return send(res, 200, { ok: true });
   }
