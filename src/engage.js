@@ -7,7 +7,8 @@ import * as AI from './ai.js';
 
 const { db } = DB;
 const H = 3600000;
-const API = { instagram: IG, threads: TH };
+import * as YT from './youtube.js';
+const API = { instagram: IG, threads: TH, youtube: YT };
 export const ENGAGE_CHANNELS = ['instagram', 'threads'];
 
 /** Intervallo di aggiornamento in base all'età del post (decisione di Fabio 01/12). */
@@ -132,9 +133,10 @@ export function saveFollowers(channel, count, date = ymdRome(), manual = false) 
 }
 export async function snapshotFollowers() {
   const out = {};
-  for (const ch of ENGAGE_CHANNELS) {
+  for (const ch of [...ENGAGE_CHANNELS, 'youtube']) {
     try {
       if (!DB.getToken(ch)) continue;
+      if (ch === 'youtube' && !YT.status().connected) continue;
       const n = await API[ch].followers();
       if (n != null) { saveFollowers(ch, n); out[ch] = n; }
     } catch (e) { out[ch] = `errore: ${e.message}`; }

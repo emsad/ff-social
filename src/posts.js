@@ -5,6 +5,7 @@ import * as DB from './db.js';
 import * as LI from './linkedin.js';
 import * as IG from './instagram.js';
 import * as TH from './threads.js';
+import * as YT from './youtube.js';
 import * as E from './engage.js';
 import * as LP from './liparse.js';
 import { HttpError, rid, nowIso, mimeFromExt, kindFromMime, extFromName, utcToLocal } from './util.js';
@@ -308,5 +309,5 @@ export function linkedinReminders() {
 }
 
 export function connectionStatus() {
-  return { linkedin: LI.status(), instagram: IG.status(), threads: TH.status() };
+  return { linkedin: LI.status(), instagram: IG.status(), threads: TH.status(), youtube: YT.status() };
 }

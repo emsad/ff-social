@@ -1,6 +1,7 @@
 import * as DB from './db.js';
 import * as S from './posts.js';
 import * as E from './engage.js';
+import * as YT from './youtube.js';
 import { localToUtcIso, utcToLocal, HttpError } from './util.js';
 
 const SUPPORTED = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -62,6 +63,7 @@ const TOOLS = [
   { name: 'importa_statistiche_linkedin', description: 'Fabio incolla il testo della pagina "Analisi dei post" di LinkedIn: riconosce i numeri e capisce da solo a quale post si riferiscono.', inputSchema: { type: 'object', properties: { testo: { type: 'string' }, id: { type: 'integer', description: 'Facoltativo: ID del post se già noto' } }, required: ['testo'] } },
   { name: 'promemoria_linkedin', description: 'Post LinkedIn di cui aggiornare le statistiche (1, 3, 7 giorni) e follower da aggiornare.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
   { name: 'statistiche_linkedin', description: 'Salva le statistiche di un post LinkedIn lette a mano da Fabio (LinkedIn non le dà via API).', inputSchema: { type: 'object', properties: { id: { type: 'integer' }, impressioni: { type: 'integer' }, reazioni: { type: 'integer' }, commenti: { type: 'integer' }, condivisioni: { type: 'integer' } }, required: ['id'] } },
+  { name: 'statistiche_youtube', description: 'Statistiche dei video YouTube (caricati a mano in YouTube Studio): visualizzazioni, percentuale media vista, durata media, iscritti guadagnati, quota di spettatori non iscritti. Con aggiorna=true rilegge prima i dati da YouTube.', inputSchema: { type: 'object', properties: { giorni: { type: 'integer', description: 'default 30' }, aggiorna: { type: 'boolean' } } }, annotations: { readOnlyHint: true } },
   { name: 'aggiorna_metriche', description: 'Aggiorna le metriche di un post pubblicato (Instagram e Threads: views, like, commenti, condivisioni…).', inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] } },
 ];
 
@@ -176,6 +178,11 @@ async function callTool(name, a = {}) {
     case 'importa_statistiche_linkedin': { const r = S.importLinkedin(a.testo, a.id); return { post: `#${r.post.id} ${r.post.title}`, numeri: r.metrics }; }
     case 'promemoria_linkedin': return S.linkedinReminders();
     case 'statistiche_linkedin': return S.setLinkedinMetrics(a.id, { impressions: a.impressioni, reactions: a.reazioni, comments: a.commenti, reposts: a.condivisioni }).metrics.linkedin;
+    case 'statistiche_youtube': {
+      if (a.aggiorna) await YT.tick({ force: true });
+      const v = YT.listVideos(a.giorni || 30);
+      return { video: v.map((x) => ({ titolo: x.title, stato: x.privacy, uscita: x.published_at ? utcToLocal(x.published_at) : null, short: !!x.is_short, durata_s: x.duration_s, visualizzazioni: x.views, mi_piace: x.likes, commenti: x.comments, percentuale_vista: x.analytics?.averageViewPercentage ?? null, durata_media_s: x.analytics?.averageViewDuration ?? null, iscritti_guadagnati: x.analytics?.subscribersGained ?? null, non_iscritti_pct: x.analytics?.unsub_pct ?? null, link: `https://youtube.com/shorts/${x.id}` })) };
+    }
     case 'aggiorna_metriche': return (await S.refreshMetrics(a.id)).metrics;
     default: throw new HttpError(404, `Strumento sconosciuto: ${name}`);
   }

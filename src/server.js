@@ -8,6 +8,7 @@ import * as S from './posts.js';
 import * as LI from './linkedin.js';
 import * as IG from './instagram.js';
 import * as TH from './threads.js';
+import * as YT from './youtube.js';
 import { handleMcp } from './mcp.js';
 import * as E from './engage.js';
 import * as AI from './ai.js';
@@ -112,8 +113,8 @@ function oauthResultPage(res, ok, msg) {
   send(res, 200, html, { 'Content-Type': 'text/html; charset=utf-8' });
 }
 
-const SECRET_KEYS = ['linkedin_client_secret', 'instagram_app_secret', 'threads_app_secret', 'openrouter_api_key'];
-const SETTING_KEYS = ['linkedin_client_id', 'linkedin_client_secret', 'instagram_app_id', 'instagram_app_secret', 'threads_app_id', 'threads_app_secret', 'linkedin_version', 'instagram_version', 'openrouter_api_key', 'ai_model', 'ai_enabled', 'ai_autohide', 'ai_tone'];
+const SECRET_KEYS = ['linkedin_client_secret', 'instagram_app_secret', 'threads_app_secret', 'youtube_client_secret', 'openrouter_api_key'];
+const SETTING_KEYS = ['youtube_client_id', 'youtube_client_secret', 'linkedin_client_id', 'linkedin_client_secret', 'instagram_app_id', 'instagram_app_secret', 'threads_app_id', 'threads_app_secret', 'linkedin_version', 'instagram_version', 'openrouter_api_key', 'ai_model', 'ai_enabled', 'ai_autohide', 'ai_tone'];
 
 // ---------- router ----------
 async function route(req, res) {
@@ -159,11 +160,11 @@ async function route(req, res) {
   if (m === 'GET' && p === '/favicon.svg') return serveStatic(res, 'assets/favicon.svg');
 
   // OAuth
-  mm = p.match(/^\/oauth\/(linkedin|instagram|threads)\/(start|callback)$/);
+  mm = p.match(/^\/oauth\/(linkedin|instagram|threads|youtube)\/(start|callback)$/);
   if (mm) {
     if (!authed) { res.writeHead(302, { Location: '/' }); return res.end(); }
     const [, prov, step] = mm;
-    const P = { linkedin: LI, instagram: IG, threads: TH }[prov];
+    const P = { linkedin: LI, instagram: IG, threads: TH, youtube: YT }[prov];
     if (step === 'start') {
       try {
         res.writeHead(302, { Location: P.authUrl(S.BASE_URL, newState(prov)) });
@@ -176,7 +177,7 @@ async function route(req, res) {
     try {
       await P.handleCallback(S.BASE_URL, url.searchParams.get('code'));
       DB.log(null, prov, 'success', 'Account collegato');
-      return oauthResultPage(res, true, `${{ linkedin: 'LinkedIn', instagram: 'Instagram', threads: 'Threads' }[prov]} collegato!`);
+      return oauthResultPage(res, true, `${{ linkedin: 'LinkedIn', instagram: 'Instagram', threads: 'Threads', youtube: 'YouTube' }[prov]} collegato!`);
     } catch (e) {
       DB.log(null, prov, 'error', `Collegamento fallito: ${e.message}`);
       return oauthResultPage(res, false, e.message);
@@ -197,7 +198,7 @@ async function route(req, res) {
       version: BOOT_ID,
       base_url: S.BASE_URL,
       mcp_url: `${S.BASE_URL}/mcp/${API_TOKEN}`,
-      redirects: { linkedin: LI.redirectUri(S.BASE_URL), instagram: IG.redirectUri(S.BASE_URL), threads: TH.redirectUri(S.BASE_URL) },
+      redirects: { linkedin: LI.redirectUri(S.BASE_URL), instagram: IG.redirectUri(S.BASE_URL), threads: TH.redirectUri(S.BASE_URL), youtube: YT.redirectUri(S.BASE_URL) },
     });
   }
 
@@ -232,8 +233,10 @@ async function route(req, res) {
     }
   }
 
-  mm = p.match(/^\/api\/disconnect\/(linkedin|instagram|threads)$/);
-  if (mm && m === 'POST') { DB.deleteToken(mm[1]); return send(res, 200, { ok: true }); }
+  mm = p.match(/^\/api\/disconnect\/(linkedin|instagram|threads|youtube)$/);
+  if (mm && m === 'POST') { DB.deleteToken(mm[1]); if (mm[1] === 'youtube') YT.disconnect(); return send(res, 200, { ok: true }); }
+  if (p === '/api/youtube' && m === 'GET') return send(res, 200, { connected: YT.status().connected, videos: YT.listVideos(Math.min(365, Number(url.searchParams.get('days') || 90))), followers: E.listFollowers(Math.min(365, Number(url.searchParams.get('days') || 90)) + 1).filter((x) => x.channel === 'youtube') });
+  if (p === '/api/youtube/refresh' && m === 'POST') return send(res, 200, await YT.tick({ force: true }));
 
   if (p === '/api/posts') {
     if (m === 'GET') {
@@ -311,10 +314,10 @@ async function route(req, res) {
 
   if (p === '/api/ai/test' && m === 'POST') return send(res, 200, await AI.testKey(S.mediaUrl));
   if (p === '/api/ai/defaults' && m === 'GET') return send(res, 200, { model: AI.DEFAULT_MODEL, tone: AI.DEFAULT_TONE });
-  if (p === '/api/stats/refresh' && m === 'POST') { const r = await E.tick({ force: true }); r.followers = await E.snapshotFollowers(); return send(res, 200, r); }
+  if (p === '/api/stats/refresh' && m === 'POST') { const r = await E.tick({ force: true }); r.followers = await E.snapshotFollowers(); r.youtube = await YT.tick({ force: true }).catch((e) => e.message); return send(res, 200, r); }
   if (p === '/api/followers' && m === 'POST') {
     const b = await readJson(req);
-    if (!['linkedin', 'instagram', 'threads'].includes(b.channel) || !(Number(b.count) >= 0)) throw new HttpError(400, 'Dati follower non validi');
+    if (!['linkedin', 'instagram', 'threads', 'youtube'].includes(b.channel) || !(Number(b.count) >= 0)) throw new HttpError(400, 'Dati follower non validi');
     E.saveFollowers(b.channel, Number(b.count), b.date || undefined, true);
     return send(res, 200, { ok: true });
   }
@@ -392,5 +395,8 @@ setInterval(engageTick, 5 * 60000);
 const followersTick = () => E.snapshotFollowers().catch((e) => console.error('followers', e));
 setInterval(followersTick, 6 * 3600000);
 setTimeout(followersTick, 30000);
+const ytTick = () => YT.tick().catch((e) => console.error('youtube', e.message));
+setInterval(ytTick, 3600000);
+setTimeout(ytTick, 45000);
 setTimeout(engageTick, 20000);
 setTimeout(refreshTokens, 10000);

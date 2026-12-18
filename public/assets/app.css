@@ -531,3 +531,14 @@ table.li-hist td { padding: 5px 6px; border-bottom: 1px solid var(--line-2); }
   .cm .cthumb { width: 44px; height: 56px; }
   .toast { left: 12px; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); }
 }
+
+/* ---------- YouTube ---------- */
+.ch-youtube { background: #FF0033; }
+.yt-cell { display: flex; align-items: center; gap: 10px; color: var(--ink); min-width: 260px; }
+.yt-cell img { width: 64px; height: 36px; object-fit: cover; border-radius: 6px; background: #eee; flex: none; }
+.yt-cell span { white-space: normal; line-height: 1.3; }
+.yt-list { display: grid; gap: 6px; }
+.yt-row { display: grid; grid-template-columns: 64px 1fr auto; gap: 10px; align-items: center; font-size: 13px; }
+.yt-row img { width: 64px; height: 36px; object-fit: cover; border-radius: 6px; background: #eee; }
+th.sorted { color: var(--ink); }
+.table-wrap { overflow-x: auto; }

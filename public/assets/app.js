@@ -4,10 +4,11 @@
 
 const TZ = 'Europe/Rome';
 const CH = ['linkedin', 'instagram', 'threads', 'story'];
-const CH_NAME = { linkedin: 'LinkedIn', instagram: 'Instagram', threads: 'Threads', story: 'Storia IG' };
+const CH_NAME = { linkedin: 'LinkedIn', instagram: 'Instagram', threads: 'Threads', story: 'Storia IG', youtube: 'YouTube' };
 const CH_LIMIT = { linkedin: 3000, instagram: 2200, threads: 500, story: 0 };
 const ST_LABEL = { draft: 'Bozza', scheduled: 'Programmato', publishing: 'In pubblicazione', published: 'Pubblicato', partial: 'Pubblicato in parte', failed: 'Errore' };
 const ICON = {
+  youtube: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8zM10 15V9l5.2 3z"/></svg>',
   linkedin: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9.75h4V21H3zM9.5 9.75h3.8v1.6h.06c.53-1 1.83-2.05 3.77-2.05 4.03 0 4.77 2.65 4.77 6.1V21h-4v-4.95c0-1.18-.02-2.7-1.65-2.7-1.65 0-1.9 1.29-1.9 2.62V21h-4z"/></svg>',
   instagram: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>',
   threads: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M16.5 11.2c-.3-2.6-2-4-4.5-4-2.3 0-3.9 1.3-4.2 3.2M12 21c-5 0-8-3.2-8-9s3-9 8-9c4.3 0 7 2.3 7.8 6"/><path d="M8.6 15.2c0 1.6 1.4 2.6 3.2 2.6 2.4 0 4.3-1.6 4.3-5.2 0-.6 0-1-.1-1.4-1-.3-2.1-.4-3.1-.4-2.6 0-4.3 1.2-4.3 2.8"/></svg>',
@@ -357,7 +358,7 @@ async function uploadFiles(files, dz, after) {
 
 // ---------------- statistiche ----------------
 const MET_LABEL = { views: 'Visualizzazioni', reach: 'Copertura', likes: 'Like', comments: 'Commenti', replies: 'Risposte', shares: 'Condivisioni', saved: 'Salvataggi', reposts: 'Repost', quotes: 'Citazioni', total_interactions: 'Interazioni' };
-const CH_COLOR = { instagram: '#E1306C', threads: '#16161A', linkedin: '#0A66C2' };
+const CH_COLOR = { instagram: '#E1306C', threads: '#16161A', linkedin: '#0A66C2', youtube: '#FF0033' };
 function interactions(m) { if (!m || m.error) return 0; return (m.likes || 0) + (m.reactions || 0) + (m.comments || 0) + (m.replies || 0) + (m.shares || 0) + (m.saved || 0) + (m.saves || 0) + (m.sends || 0) + (m.reposts || 0) + (m.quotes || 0); }
 function viewsOf(m) { return m && !m.error ? (m.views || m.impressions || m.reach || 0) : 0; }
 const nf = (n) => new Intl.NumberFormat('it-IT').format(Math.round(n || 0));
@@ -368,13 +369,14 @@ S.statsDays = S.statsDays || 30; S.statsCh = S.statsCh || 'all'; S.statsSort = S
 
 async function renderStats() {
   $('#topbar').innerHTML = `<h1>Statistiche</h1><div class="spacer"></div>
-    <div class="seg">${[['all', 'Tutti'], ['linkedin', 'LinkedIn'], ['instagram', 'Instagram'], ['threads', 'Threads']].map(([k, l]) => `<button data-sc="${k}" class="${S.statsCh === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg">${[['all', 'Tutti'], ['linkedin', 'LinkedIn'], ['instagram', 'Instagram'], ['threads', 'Threads'], ['youtube', 'YouTube']].map(([k, l]) => `<button data-sc="${k}" class="${S.statsCh === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="seg">${[[7, '7 giorni'], [30, '30 giorni'], [90, '90 giorni']].map(([k, l]) => `<button data-sd="${k}" class="${S.statsDays === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <button class="btn" id="statsRefresh">↻ Aggiorna ora</button>`;
   $$('[data-sc]').forEach((b) => b.onclick = () => { S.statsCh = b.dataset.sc; renderStats(); });
   $$('[data-sd]').forEach((b) => b.onclick = () => { S.statsDays = Number(b.dataset.sd); renderStats(); });
   $('#statsRefresh').onclick = async (e) => { e.currentTarget.disabled = true; e.currentTarget.textContent = 'Aggiorno…'; try { await api('/api/stats/refresh', { method: 'POST' }); toast('Statistiche aggiornate', 'ok'); } catch (err) { toast(err.message, 'err'); } renderStats(); };
   killCharts();
+  if (S.statsCh === 'youtube') return renderYouTubeStats();
   $('#content').innerHTML = '<div class="empty">Carico le statistiche…</div>';
   const [d, liRem] = await Promise.all([api(`/api/stats?days=${S.statsDays}`), api('/api/linkedin/reminders')]);
   S.liReminders = liRem;
@@ -560,6 +562,63 @@ async function renderStats() {
     options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { afterLabel: (c) => `${wd[c.dataIndex].n} post` } } }, scales: { y: { beginAtZero: true }, x: { grid: { display: false } } } },
   }));
 }
+// ---------------- YouTube (solo lettura) ----------------
+const ytDur = (s) => s == null ? '–' : s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : `${Math.round(s)} s`;
+async function renderYouTubeStats() {
+  $('#content').innerHTML = '<div class="empty">Carico YouTube…</div>';
+  const d = await api(`/api/youtube?days=${S.statsDays}`);
+  if (!d.connected) { $('#content').innerHTML = '<div class="empty"><b>YouTube non è collegato</b>Vai in Connessioni → YouTube, inserisci le credenziali di Google e collega il canale. Servono solo per leggere le statistiche: i video li carichi tu in YouTube Studio.</div>'; return; }
+  const all = d.videos;
+  const pub = all.filter((v) => v.privacy === 'public');
+  const sched = all.filter((v) => v.privacy !== 'public' && v.publish_at);
+  const withA = pub.filter((v) => v.analytics);
+  const sum = (arr, f) => arr.reduce((a, v) => a + (f(v) || 0), 0);
+  const views = sum(pub, (v) => v.views);
+  const subs = sum(withA, (v) => (v.analytics.subscribersGained || 0) - (v.analytics.subscribersLost || 0));
+  const avgPct = withA.length ? sum(withA, (v) => v.analytics.averageViewPercentage * (v.analytics.views || 0)) / Math.max(1, sum(withA, (v) => v.analytics.views)) : null;
+  const vs = sum(withA, (v) => v.analytics.views_subscribed), vu = sum(withA, (v) => v.analytics.views_unsubscribed);
+  const unsub = vs + vu ? vu / (vs + vu) : null;
+  const fol = d.followers; const folNow = fol.length ? fol[fol.length - 1].count : null; const folDelta = fol.length > 1 ? folNow - fol[0].count : null;
+  S.ytSort = S.ytSort || 'date';
+  const key = { date: (v) => v.published_at || '', views: (v) => v.views, pct: (v) => v.analytics?.averageViewPercentage ?? -1, unsub: (v) => v.analytics?.unsub_pct ?? -1, subs: (v) => (v.analytics?.subscribersGained ?? -1), likes: (v) => v.likes }[S.ytSort];
+  const rows = pub.slice().sort((a, b) => (key(b) > key(a) ? 1 : key(b) < key(a) ? -1 : 0));
+  const good = (x, g, b) => x == null ? '' : x >= g ? 'good' : x < b ? 'bad' : '';
+  $('#content').innerHTML = `<div class="stats">
+    <div class="newp">
+      <div class="newp-main"><span>▶️ YouTube · spettatori non iscritti</span><b class="${good(unsub, .5, .25)}">${unsub != null ? pct(unsub) : '–'}</b><small>${unsub != null ? `${nf(vu)} visualizzazioni da persone nuove su ${nf(vs + vu)}` : 'Arriva con gli analytics, di solito 1-2 giorni dopo l\'uscita'}</small></div>
+      <div class="newp-main"><span>⏱ Percentuale media vista</span><b class="${good(avgPct, 80, 50)}">${avgPct != null ? `${Math.round(avgPct)}%` : '–'}</b><small>Per uno Short buono sopra l'80%; sopra il 100% vuol dire che lo riguardano</small></div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span>Iscritti</span><b>${folNow != null ? nf(folNow) : '–'}</b><small>${folDelta != null ? `${folDelta >= 0 ? '+' : ''}${nf(folDelta)} nel periodo` : ''}</small></div>
+      <div class="kpi"><span>Video usciti</span><b>${pub.length}</b><small>${sched.length ? `${sched.length} programmati` : 'nel periodo'}</small></div>
+      <div class="kpi"><span>Visualizzazioni</span><b>${nf(views)}</b><small>${pub.length ? `${nf(Math.round(views / pub.length))} di media a video` : ''}</small></div>
+      <div class="kpi"><span>Iscritti dai video</span><b>${subs >= 0 ? '+' : ''}${nf(subs)}</b><small>guadagnati meno persi</small></div>
+    </div>
+    ${pub.length ? `<div class="chart-card wide"><h3>Visualizzazioni per video</h3><p>Barre: visualizzazioni · linea: percentuale media vista</p><div class="chart-box"><canvas id="chYt"></canvas></div></div>` : ''}
+    ${sched.length ? `<div class="chart-card wide"><h3>Programmati</h3><div class="yt-list">${sched.sort((a, b) => a.publish_at.localeCompare(b.publish_at)).map((v) => `<div class="yt-row"><img src="${esc(v.thumb || '')}" alt=""><b>${esc(v.title)}</b><span class="muted">${fmt(isoToLocal(v.publish_at).date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${isoToLocal(v.publish_at).time}</span></div>`).join('')}</div></div>` : ''}
+    <div class="chart-card wide"><h3>Tutti i video</h3>
+      <div class="table-wrap"><table class="stats"><thead><tr><th>Video</th>
+        ${[['date', 'Uscita'], ['views', 'Visual.'], ['pct', '% vista'], ['unsub', 'Non iscritti'], ['subs', 'Iscritti +'], ['likes', 'Mi piace']].map(([k, l]) => `<th class="num ${S.ytSort === k ? 'sorted' : ''}" data-ys="${k}">${l}</th>`).join('')}<th class="num">Durata media</th></tr></thead>
+        <tbody>${rows.map((v) => { const a = v.analytics || {}; return `<tr><td><a href="https://studio.youtube.com/video/${v.id}/analytics" target="_blank" class="yt-cell"><img src="${esc(v.thumb || '')}" alt=""><span>${esc(v.title)}${v.is_short ? ' <em class="muted">Short</em>' : ''}</span></a></td>
+          <td class="num">${v.published_at ? fmt(isoToLocal(v.published_at).date, { day: 'numeric', month: 'short' }) + ' ' + isoToLocal(v.published_at).time : '–'}</td>
+          <td class="num">${nf(v.views)}</td>
+          <td class="num ${good(a.averageViewPercentage, 80, 50)}">${a.averageViewPercentage != null ? Math.round(a.averageViewPercentage) + '%' : '–'}</td>
+          <td class="num ${good(a.unsub_pct, 50, 25)}">${a.unsub_pct != null ? a.unsub_pct + '%' : '–'}</td>
+          <td class="num">${a.subscribersGained != null ? '+' + nf(a.subscribersGained) : '–'}</td>
+          <td class="num">${nf(v.likes)}</td>
+          <td class="num">${ytDur(a.averageViewDuration)}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">Nessun video uscito nel periodo</td></tr>'}</tbody></table></div>
+      <p class="helper">Visualizzazioni e Mi piace sono in tempo reale. Percentuale vista, non iscritti e iscritti arrivano da YouTube Analytics con 1-2 giorni di ritardo.</p>
+    </div></div>`;
+  $$('[data-ys]').forEach((th) => th.onclick = () => { S.ytSort = th.dataset.ys; renderYouTubeStats(); });
+  if ($('#chYt')) {
+    const ch = pub.slice().sort((a, b) => (a.published_at || '').localeCompare(b.published_at || ''));
+    charts.push(new Chart($('#chYt'), { data: { labels: ch.map((v) => v.title.slice(0, 26)), datasets: [
+      { type: 'bar', label: 'Visualizzazioni', data: ch.map((v) => v.views), backgroundColor: '#FF0033', borderRadius: 6, yAxisID: 'y' },
+      { type: 'line', label: '% vista', data: ch.map((v) => v.analytics?.averageViewPercentage != null ? Math.round(v.analytics.averageViewPercentage) : null), borderColor: '#13A15B', backgroundColor: '#13A15B', yAxisID: 'y1', tension: .3, spanGaps: true },
+    ] }, options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true }, y1: { min: 0, position: 'right', grid: { drawOnChartArea: false }, ticks: { callback: (x) => `${x}%` } }, x: { grid: { display: false }, ticks: { display: ch.length < 20 } } } } }));
+  }
+}
+
 function newPeopleHtml(NW, withNew, topNew, IGS, igSplit, chs) {
   const igTot = IGS.f + IGS.n;
   if (!withNew.length && !igTot) {
@@ -779,6 +838,7 @@ function liCard(t) {
 const CRED = {
   linkedin: { id: 'linkedin_client_id', secret: 'linkedin_client_secret', idL: 'Client ID', secretL: 'Client Secret', where: 'LinkedIn Developers → la tua app → Auth', url: 'https://www.linkedin.com/developers/apps' },
   instagram: { id: 'instagram_app_id', secret: 'instagram_app_secret', idL: 'ID app Instagram', secretL: 'Chiave segreta app Instagram', where: 'Meta for Developers → app → Instagram → Configurazione API con login Instagram', url: 'https://developers.facebook.com/apps' },
+  youtube: { id: 'youtube_client_id', secret: 'youtube_client_secret', idL: 'ID client', secretL: 'Client secret', where: 'Google Cloud → API e servizi → Credenziali', url: 'https://console.cloud.google.com/apis/credentials' },
   threads: { id: 'threads_app_id', secret: 'threads_app_secret', idL: 'ID app Threads', secretL: 'Chiave segreta app Threads', where: 'Meta for Developers → app → Casi d\'uso → Threads → Impostazioni', url: 'https://developers.facebook.com/apps' },
 };
 async function renderConnections() {
@@ -795,8 +855,8 @@ async function renderConnections() {
       <p class="sub">${esc(x.note)}</p>
       ${x.connected ? `<div class="acct"><div class="avatar" style="${x.picture ? `background-image:url('${esc(x.picture)}')` : 'background:#888'}">${x.picture ? '' : esc((x.account || '?').replace('@', '')[0] || '?')}</div>
         <div style="flex:1"><b>${esc(x.account || 'Account collegato')}</b>
-        <div class="expbar"><i class="${barCls}" style="width:${pct}%"></i></div>
-        <small class="muted">${x.expired ? '⚠️ Scaduto' : `Scade il ${fmt(isoToLocal(x.expires_at).date, { day: 'numeric', month: 'long' })} · ${days} giorni`}</small></div></div>` :
+        ${x.expires_at ? `<div class="expbar"><i class="${barCls}" style="width:${pct}%"></i></div>` : ''}
+        <small class="muted">${x.expired ? '⚠️ Scaduto' : x.expires_at ? `Scade il ${fmt(isoToLocal(x.expires_at).date, { day: 'numeric', month: 'long' })} · ${days} giorni` : 'Collegato · si rinnova da solo'}</small></div></div>` :
         `<div class="acct"><div class="avatar" style="background:#CCC">?</div><div><b>Non collegato</b><br><small class="muted">${x.configured ? 'Credenziali inserite: ora collega l\'account.' : 'Inserisci prima le credenziali qui sotto.'}</small></div></div>`}
       <div style="display:flex;gap:8px">
         <a class="btn ${x.connected && !x.expired ? '' : 'btn-primary'}" href="/oauth/${k}/start" ${x.configured ? '' : 'onclick="return false" style="opacity:.5;pointer-events:none"'}>${x.connected ? (k === 'linkedin' ? 'Rinnova (60 giorni)' : 'Ricollega') : 'Collega account'}</a>
@@ -812,7 +872,7 @@ async function renderConnections() {
       </details>
     </div>`;
   };
-  $('#content').innerHTML = `<div class="conn-grid">${['linkedin', 'instagram', 'threads'].map(card).join('')}
+  $('#content').innerHTML = `<div class="conn-grid">${['linkedin', 'instagram', 'threads', 'youtube'].map(card).join('')}
     <div class="card"><h2>🤖 Collegamento con Claude (MCP)</h2>
       <p class="sub">Aggiungi questo indirizzo in Claude → Impostazioni → Connettori → Aggiungi connettore personalizzato. È una chiave: non condividerla.</p>
       <div class="copy"><input type="text" readonly value="${esc(status.mcp_url)}" id="mcpUrl"><button class="btn btn-sm" data-copy="${esc(status.mcp_url)}">${ICON.copy}</button></div>
